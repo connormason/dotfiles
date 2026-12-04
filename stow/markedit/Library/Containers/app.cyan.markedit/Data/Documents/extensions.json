@@ -1,0 +1,16 @@
+{
+  "$schema" : "https://raw.githubusercontent.com/MarkEdit-app/schemas/main/extensions.json",
+  "installed" : [
+    {
+      "enabled" : true,
+      "file" : "markedit-preview.js",
+      "id" : "markedit-preview",
+      "installDate" : "2026-12-04T21:28:59Z",
+      "sha256" : "67fb6c7fd0e95070a4f2479e87046e99c6b6265f3562ccbe9fcae79ddf2b80c5",
+      "url" : "https://github.com/MarkEdit-app/MarkEdit-preview/releases/download/v1.15.0/markedit-preview.js",
+      "version" : "1.15.0"
+    }
+  ],
+  "registry.updateBehavior" : "quiet",
+  "registry.url" : "https://raw.githubusercontent.com/MarkEdit-app/extensions/main/index.json"
+}
