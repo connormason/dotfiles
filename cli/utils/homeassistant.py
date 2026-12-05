@@ -19,8 +19,6 @@ from typing import TYPE_CHECKING
 from typing import NamedTuple
 from typing import cast
 
-import yaml
-
 from cli.infra.config import DOTFILES_DIR
 from cli.infra.config import HA_CONFIG_DIR
 from cli.infra.config import HA_HOST_ENVVAR
@@ -525,6 +523,9 @@ def _secret_values(text: str | None) -> dict[str, object]:
     :param text: file content, or None when the file does not exist
     :return: the mapping, empty when the text is absent, not valid YAML, or not a mapping
     """
+    # Imported here, not at module level: `make dev` loads every command under the system python3 before .venv exists
+    import yaml
+
     try:
         data = yaml.safe_load(text) if text else None
     except yaml.YAMLError:

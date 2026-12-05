@@ -303,6 +303,7 @@ def _stow_files(package: str, *relpaths: str) -> list[Path]:
 
 
 _ZSH_SNIPPETS: str = '.config/zsh/conf.d'
+_MARKEDIT_DOCS: str = 'Library/Containers/app.cyan.markedit/Data/Documents'
 
 TOOL_CONFIGS: dict[str, list[Path]] = {
     'bash':            _stow_files('shell',        '.bashrc', '.bash_profile', '.profile'),
@@ -322,6 +323,15 @@ TOOL_CONFIGS: dict[str, list[Path]] = {
     'htop':            _stow_files('os_tools',     '.config/htop/htoprc'),
     'ipython':         _stow_files('python',       '.ipython/profile_default/startup/00-rich.py'),
     'iterm2':          _stow_files('iterm2',       '.config/iterm2/com.googlecode.iterm2.plist'),
+    'markedit':        _stow_files(
+        'markedit',
+        f'{_MARKEDIT_DOCS}/settings.json',
+        f'{_MARKEDIT_DOCS}/extensions.json',
+        f'{_MARKEDIT_DOCS}/pandoc.yaml',
+        f'{_MARKEDIT_DOCS}/statistics-rules.json',
+        f'{_MARKEDIT_DOCS}/editor.css',
+        f'{_MARKEDIT_DOCS}/editor.js',
+    ),
     'ranger':          _stow_files(
         'os_tools',
         '.config/ranger/rc.conf',
