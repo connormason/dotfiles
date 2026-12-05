@@ -1,0 +1,21 @@
+{
+  "$schema" : "https://raw.githubusercontent.com/MarkEdit-app/schemas/main/settings.json",
+  "editor.autoCharacterPairs" : true,
+  "editor.autoSaveWhenIdle" : false,
+  "editor.customToolbarItems" : [
+
+  ],
+  "editor.indentBehavior" : "never",
+  "editor.nativeSearchQuerySync" : false,
+  "general.disableCorsRestrictions" : true,
+  "general.disableDebugFiles" : false,
+  "general.mainWindowHotKey" : {
+    "key" : "M",
+    "modifiers" : [
+      "Shift",
+      "Command",
+      "Option"
+    ]
+  },
+  "general.updateBehavior" : "quiet"
+}

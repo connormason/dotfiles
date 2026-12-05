@@ -92,6 +92,7 @@ if OS.mac?
   cask "google-chrome"
   cask "hammerspoon"
   cask "iterm2"
+  cask "markedit"
   cask "pycharm"
   cask "signal"
   cask "slack"

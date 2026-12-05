@@ -44,6 +44,7 @@ lazygit
 libmagic
 libssh2
 markdownlint-cli2
+markedit
 mas
 mermaid-cli
 micro
