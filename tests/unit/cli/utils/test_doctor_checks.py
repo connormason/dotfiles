@@ -372,7 +372,7 @@ class TestDoctorCommand:
         Test that every Dotfiles command is registered under the Dotfiles group
         """
         group = get_commands(by_group=True)['Dotfiles']
-        assert set(group) == {'stow', 'render', 'track-claude'}
+        assert set(group) == {'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude'}
 
 
 class TestForwarding:
@@ -447,6 +447,26 @@ class TestForwarding:
         with pytest.raises(SystemExit):
             get_commands()['render'](args)
         assert seen[0][2:] == ['claude', '--diff', '--check', '--force', '-v']
+
+    def test_markedit_push_forwards_flags(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that markedit-push runs the sync script's push command with --dry-run and -v
+        """
+        seen = self._capture_cmd(monkeypatch)
+        args = argparse.Namespace(dry_run=True, verbose=True)
+        with pytest.raises(SystemExit):
+            get_commands()['markedit-push'](args)
+        assert seen[0][2:] == ['push', '--dry-run', '-v']
+
+    def test_markedit_pull_forwards_flags(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that markedit-pull runs the sync script's pull command with --dry-run, --force, and -v
+        """
+        seen = self._capture_cmd(monkeypatch)
+        args = argparse.Namespace(dry_run=True, force=True, verbose=True)
+        with pytest.raises(SystemExit):
+            get_commands()['markedit-pull'](args)
+        assert seen[0][2:] == ['pull', '--dry-run', '--force', '-v']
 
     def test_test_defaults_to_fast_unit_tests(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """

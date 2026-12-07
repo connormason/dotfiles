@@ -31,7 +31,8 @@ ordered base first, then overlays in file order. Full contract in [`bootstrap/RE
   merges them by number, and runs each as a separate bash process. Flags: `--dry-run`, `--list`, `--only`, `--from`,
   `--resume`, `--verify`, `--no-log`. Shared helpers live in `bootstrap/lib.sh`.
 - **Stages** (base): `00-preflight`, `20-ssh-key`, `50-brew`, `58-defaults-backup` (macOS only), `60-macos` (macOS
-  only), `72-vscode` (macOS only), `80-repos`, `90-python`, `95-dotfiles`, `96-iterm2` (macOS only), `97-render`. The
+  only), `72-vscode` (macOS only), `80-repos`, `90-python`, `95-dotfiles`, `96-iterm2` (macOS only), `97-render`,
+  `98-markedit` (macOS only). The
   macOS-only stages call `require_os darwin`, which logs the skip and exits 0 elsewhere.
 - **Manifests**: `bootstrap/Brewfile`, `vscode-extensions.txt`, `repos.txt`, `uv-tools.txt`; each stage reads the base
   copy then every overlay's copy.

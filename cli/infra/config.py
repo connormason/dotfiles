@@ -11,6 +11,7 @@ from typing import Literal
 
 __all__ = [
     'ANSIBLE_REQUIREMENTS',
+    'APP_CONTAINERS_DIR',
     'BOOTSTRAP_DIR',
     'BOOTSTRAP_SCRIPT',
     'CI',
@@ -35,6 +36,7 @@ __all__ = [
     'LOADENV_SCRIPT_PATH',
     'MAKEFILE',
     'MAKEFILE_HELP_COL_SPACING',
+    'MARKEDIT_SYNC_SCRIPT',
     'MIN_GIT_VERSION',
     'MIN_PYTHON',
     'NAS_BOOTSTRAP_PLAYBOOK',
@@ -184,6 +186,8 @@ INVENTORY_REPO_URL:         str  = os.getenv(INVENTORY_REPO_URL_ENVVAR, INVENTOR
 #
 #   dotfiles/                       DOTFILES_DIR
 #     .venv/                        VENV_DIR
+#     app-containers/               APP_CONTAINERS_DIR
+#       markedit/
 #     bootstrap/                    BOOTSTRAP_DIR
 #       bootstrap.sh                BOOTSTRAP_SCRIPT
 #     docs/                         DOCS_DIR
@@ -201,6 +205,7 @@ INVENTORY_REPO_URL:         str  = os.getenv(INVENTORY_REPO_URL_ENVVAR, INVENTOR
 #       requirements.yml            ANSIBLE_REQUIREMENTS
 #     scripts/                      SCRIPTS_DIR
 #       dotfiles/
+#         markedit_sync.py          MARKEDIT_SYNC_SCRIPT
 #         render.py                 RENDER_SCRIPT
 #       env/
 #         loadenv.py                LOADENV_SCRIPT_PATH
@@ -238,6 +243,7 @@ SCRIPT_PATH:            Path = DOTFILES_DIR / 'run.py'
 
 VENV_DIR:               Path = DOTFILES_DIR / '.venv'
 
+APP_CONTAINERS_DIR:     Path = DOTFILES_DIR / 'app-containers'
 BOOTSTRAP_DIR:          Path = DOTFILES_DIR / 'bootstrap'
 BOOTSTRAP_SCRIPT:       Path = BOOTSTRAP_DIR / 'bootstrap.sh'
 
@@ -257,6 +263,7 @@ ANSIBLE_REQUIREMENTS:   Path = ROLES_DIR / 'requirements.yml'
 
 SCRIPTS_DIR:            Path = DOTFILES_DIR / 'scripts'
 RENDER_SCRIPT:          Path = SCRIPTS_DIR / 'dotfiles' / 'render.py'
+MARKEDIT_SYNC_SCRIPT:   Path = SCRIPTS_DIR / 'dotfiles' / 'markedit_sync.py'
 LOADENV_SCRIPT_PATH:    Path = SCRIPTS_DIR / 'env' / 'loadenv.py'
 DIAGNOSTIC_SCRIPT_PATH: Path = SCRIPTS_DIR / 'env' / 'python_diagnostic.py'
 VENVSHELL_SCRIPT_PATH:  Path = SCRIPTS_DIR / 'env' / 'venvshell.py'
@@ -303,7 +310,6 @@ def _stow_files(package: str, *relpaths: str) -> list[Path]:
 
 
 _ZSH_SNIPPETS: str = '.config/zsh/conf.d'
-_MARKEDIT_DOCS: str = 'Library/Containers/app.cyan.markedit/Data/Documents'
 
 TOOL_CONFIGS: dict[str, list[Path]] = {
     'bash':            _stow_files('shell',        '.bashrc', '.bash_profile', '.profile'),
@@ -323,15 +329,10 @@ TOOL_CONFIGS: dict[str, list[Path]] = {
     'htop':            _stow_files('os_tools',     '.config/htop/htoprc'),
     'ipython':         _stow_files('python',       '.ipython/profile_default/startup/00-rich.py'),
     'iterm2':          _stow_files('iterm2',       '.config/iterm2/com.googlecode.iterm2.plist'),
-    'markedit':        _stow_files(
-        'markedit',
-        f'{_MARKEDIT_DOCS}/settings.json',
-        f'{_MARKEDIT_DOCS}/extensions.json',
-        f'{_MARKEDIT_DOCS}/pandoc.yaml',
-        f'{_MARKEDIT_DOCS}/statistics-rules.json',
-        f'{_MARKEDIT_DOCS}/editor.css',
-        f'{_MARKEDIT_DOCS}/editor.js',
-    ),
+    'markedit':        [
+        APP_CONTAINERS_DIR / 'markedit' / name
+        for name in ('settings.json', 'pandoc.yaml', 'statistics-rules.json', 'editor.css', 'editor.js')
+    ],
     'ranger':          _stow_files(
         'os_tools',
         '.config/ranger/rc.conf',

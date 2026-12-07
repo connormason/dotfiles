@@ -135,3 +135,16 @@ Each lesson follows this pattern:
   subdirectory. When a change adds or removes a stow package, regenerate the golden file on macOS with
   `DOTFILES_UPDATE_GOLDEN=1 uv run pytest tests/integration/test_os_layout.py::TestDarwinLayout::test_darwin_links_match_golden`
   and check that `git diff` shows only the intended paths.
+
+### A sandboxed app cannot follow a symlink out of its container, and a one-off check proves little
+
+- **Context**: Tracking MarkEdit's config (`~/Library/Containers/app.cyan.markedit/Data/Documents/`) as a stow package
+  linked the files into the container. The user confirmed "everything is working" after launching the app once.
+- **Mistake**: The sandbox ignores a link whose target lies outside the container. MarkEdit read defaults, showed no
+  extensions, and its installs never reached the linked `extensions.json`. The first launch had worked only because the
+  app still held its old settings in memory. The PR also merged with red CI: only `tests/unit` had been run, and the
+  `darwin-links.txt` golden file was never regenerated (the lesson above, repeated).
+- **Rule**: For an app whose data lives under `~/Library/Containers/`, do not symlink: copy the files in and out (see
+  `app-containers/` and `scripts/dotfiles/markedit_sync.py`). Verify a link-based setup by relaunching the app and
+  changing a setting through its UI, not by checking that it starts. Run `uv run pytest` (the CI command) before
+  reporting a branch green.

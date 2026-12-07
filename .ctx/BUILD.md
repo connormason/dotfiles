@@ -116,7 +116,8 @@ python3 run.py medialink once --dry-run
 
 ## Layered Dev Environment (`run.py` Dotfiles group)
 
-`bootstrap`, `stow`, and `render` wrap `bootstrap/bootstrap.sh`, `stow.sh`, and `scripts/dotfiles/render.py`; `doctor`
+`bootstrap`, `stow`, `render`, `markedit-push`, and `markedit-pull` wrap `bootstrap/bootstrap.sh`, `stow.sh`,
+`scripts/dotfiles/render.py`, and `scripts/dotfiles/markedit_sync.py`; `doctor`
 and `track-claude` run their own logic in `run.py`; `test` and its `test-*` siblings run subsets of the suite through the uv wrapper. (`doctor` belongs to
 the Setup & Environment group and `bootstrap` to Bootstrap & Deploy; the grouping is only the help layout.) See
 [`docs/RUN_PY_REFERENCE.md`](../docs/RUN_PY_REFERENCE.md) for options. They are stdlib-only, so bare
@@ -134,6 +135,10 @@ python3 run.py stow --backup-conflicts
 
 # Render settings from per-layer fragments (--diff previews, --check exits 1 on drift)
 python3 run.py render --check
+
+# MarkEdit config lives in its app container, outside stow: push repo -> container, pull in-app edits -> repo
+python3 run.py markedit-push
+python3 run.py markedit-pull --dry-run
 
 # Verify tools, overlays, python/uv/venv, git version and hooks, links, rendered settings, and Brewfiles
 # (--fix asks first; --yes skips)

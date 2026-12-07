@@ -64,9 +64,9 @@ the Home Assistant OS VM, and deploys the Docker media stack.
    - `bootstrap/bootstrap.sh`
 
 The driver runs the numbered stages in [`bootstrap/`](bootstrap/README.md) (preflight, SSH key, Homebrew, preference
-backup, macOS preferences, VS Code extensions, repos, Python tools, stow, iTerm2, rendered settings) and is resumable
-with `--resume`. Machine-specific additions come from [`profiles/`](profiles/README.md) overlays registered on that
-machine.
+backup, macOS preferences, VS Code extensions, repos, Python tools, stow, iTerm2, rendered settings, MarkEdit config)
+and is resumable with `--resume`. Machine-specific additions come from [`profiles/`](profiles/README.md) overlays
+registered on that machine.
 
 ### NAS Bootstrapping<a name="nas-bootstrapping"></a>
 
@@ -116,6 +116,8 @@ One layered stow engine configures `$HOME`, with two entry points:
   the Brewfile, VS Code extensions, repos, and uv tools.
 - **[`render/`](render/)** holds per-layer JSON fragments that `scripts/dotfiles/render.py` merges into settings files
   that apps rewrite at runtime (see [`scripts/dotfiles/`](scripts/dotfiles/README.md)).
+- **[`app-containers/`](app-containers/README.md)** holds configuration for sandboxed macOS apps that ignore symlinks
+  leaving their container; `scripts/dotfiles/markedit_sync.py` copies it in and out instead of stow linking it.
 - **[`profiles/`](profiles/README.md)** holds per-machine overlays that follow the same layout and are registered in
   `~/.config/dotfiles/overlays`.
 - **Linux (the NAS)**: the engine also runs on Debian-family Linux with Homebrew in `/home/linuxbrew/.linuxbrew`. It
@@ -146,6 +148,7 @@ Configures the home NAS server with:
 | [`stow/`](stow/)                         | Stow packages linked into `$HOME`                                               | [stow/README.md](stow/README.md)                         |
 | [`profiles/`](profiles/)                 | Per-machine overlays                                                            | [profiles/README.md](profiles/README.md)                 |
 | [`render/`](render/)                     | Settings fragments merged by `render.py`                                        | [render/README.md](render/README.md)                     |
+| [`app-containers/`](app-containers/)     | Config for sandboxed apps, copied into their containers (MarkEdit)              | [app-containers/README.md](app-containers/README.md)     |
 | [`scripts/`](scripts/)                   | Render tool, prek hooks, tool installers, Python env scripts, NAS deploy script | [scripts/README.md](scripts/README.md)                   |
 | [`scripts/codebase/`](scripts/codebase/) | Scheduled `.gitignore` refresh script and the update workflows' setup           | [scripts/codebase/README.md](scripts/codebase/README.md) |
 | [`scripts/nas/`](scripts/nas/)           | Syncs `services/` to the NAS and runs `deploy.sh` (CI and `run.py nas-deploy`)  | [scripts/nas/README.md](scripts/nas/README.md)           |
@@ -313,6 +316,10 @@ python3 run.py doctor
 
 # Move local ~/.claude agents/commands/skills/hooks/rules into stow/claude and restow (--dry-run previews)
 python3 run.py track-claude
+
+# Copy MarkEdit config into its app container / capture in-app edits back into the repo (-n previews)
+python3 run.py markedit-push
+python3 run.py markedit-pull
 ```
 
 See [docs/RUN_PY_REFERENCE.md](docs/RUN_PY_REFERENCE.md) for the corresponding `run.py` wrappers.

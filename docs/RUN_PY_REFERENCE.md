@@ -453,15 +453,19 @@ transferred. `secrets.yaml` is not copied either: `ha-push` renders
 
 ### Dotfiles<a name="dotfiles"></a>
 
-Wrappers over the layered dev-env engine: [`stow.sh`](../stow.sh) and
-[`scripts/dotfiles/render.py`](../scripts/dotfiles/render.py), plus `track-claude`, which runs its own logic. `stow` and
-`render` forward their flags and exit with the underlying script's return code.
+Wrappers over the layered dev-env engine: [`stow.sh`](../stow.sh),
+[`scripts/dotfiles/render.py`](../scripts/dotfiles/render.py), and
+[`scripts/dotfiles/markedit_sync.py`](../scripts/dotfiles/markedit_sync.py), plus `track-claude`, which runs its own
+logic. `stow`, `render`, `markedit-push`, and `markedit-pull` forward their flags and exit with the underlying script's
+return code.
 
-| Command        | Forwards to                          | Options                                                               |
-| -------------- | ------------------------------------ | --------------------------------------------------------------------- |
-| `stow`         | `stow.sh`                            | `[PACKAGE...]`, `-n/--simulate`, `--backup-conflicts`, `-v/--verbose` |
-| `render`       | `scripts/dotfiles/render.py`         | `[TARGET...]`, `--diff`, `--check`, `--force`, `-v/--verbose`         |
-| `track-claude` | (moves files, then `stow.sh claude`) | `-n/--dry-run`                                                        |
+| Command         | Forwards to                              | Options                                                               |
+| --------------- | ---------------------------------------- | --------------------------------------------------------------------- |
+| `stow`          | `stow.sh`                                | `[PACKAGE...]`, `-n/--simulate`, `--backup-conflicts`, `-v/--verbose` |
+| `render`        | `scripts/dotfiles/render.py`             | `[TARGET...]`, `--diff`, `--check`, `--force`, `-v/--verbose`         |
+| `markedit-push` | `scripts/dotfiles/markedit_sync.py push` | `-n/--dry-run`, `-v/--verbose`                                        |
+| `markedit-pull` | `scripts/dotfiles/markedit_sync.py pull` | `-n/--dry-run`, `--force`, `-v/--verbose`                             |
+| `track-claude`  | (moves files, then `stow.sh claude`)     | `-n/--dry-run`                                                        |
 
 ```bash
 python3 run.py stow -n                    # preview links; writes nothing

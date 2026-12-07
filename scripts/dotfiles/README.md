@@ -2,7 +2,8 @@
 
 # Dotfiles Tools
 
-Helper tools for the layered dev-environment engine. Currently one tool: `render.py`.
+Helper tools for the layered dev-environment engine: `render.py` (settings files) and `markedit_sync.py` (MarkEdit's
+app-container config).
 
 ## render.py
 
@@ -133,3 +134,36 @@ Rendered `~/.claude/settings.json` (an existing `installMethod` key in the live 
   }
 }
 ```
+
+## markedit_sync.py
+
+Copies MarkEdit's hand-written configuration between [`app-containers/markedit/`](../../app-containers/README.md) and
+the app's sandboxed container (`~/Library/Containers/app.cyan.markedit/Data/Documents/`). Stow cannot manage these
+files: the sandbox ignores a symlink that leaves the container, so the app reads defaults and its writes never reach the
+link.
+
+```
+markedit_sync.py {push,pull} [--dry-run] [--force] [--repo PATH] [--container PATH] [-v]
+```
+
+| Command | Effect                                                                                                          |
+| ------- | --------------------------------------------------------------------------------------------------------------- |
+| `push`  | Repo to container. A differing container file is first backed up to `~/.dotfiles-backup/<timestamp>/`           |
+| `pull`  | Container to repo; review with `git diff`. Refuses to overwrite repo files with uncommitted changes (`--force`) |
+
+| Flag          | Effect                                                          |
+| ------------- | --------------------------------------------------------------- |
+| `--dry-run`   | Report what would change; write nothing                         |
+| `--force`     | `pull` only: overwrite repo files that have uncommitted changes |
+| `--repo`      | Repository root (default: the repo containing this script)      |
+| `--container` | The `Documents` directory (default: MarkEdit's app container)   |
+| `-v`          | Report when nothing needs to change                             |
+
+A symlink at a `push` destination (left by the retired stow package) is replaced by a real file; the link's target is
+never written. A container that does not exist yet (MarkEdit never launched) is a warning for `push` and an error for
+`pull`. Only `settings.json`, `pandoc.yaml`, `statistics-rules.json`, `editor.css`, and `editor.js` are tracked;
+`extensions.json` is install state the app rewrites, and `scripts/` holds downloaded extension bundles.
+
+Exit codes: `0` ok, `1` `pull` refused (uncommitted repo changes), `2` missing container (`pull`) or I/O error. The
+[`98-markedit`](../../bootstrap/README.md) bootstrap stage runs `push`; `run.py markedit-push` and `markedit-pull` wrap
+the two commands.

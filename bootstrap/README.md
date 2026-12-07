@@ -94,6 +94,7 @@ for unattended NAS runs. The exceptions are read-only previews noted below.
 | 95-dotfiles        | `stow.sh --backup-conflicts` (dry run: `stow.sh -n` preview), oh-my-zsh, and its custom plugins                                                                       | base  |
 | 96-iterm2          | Point iTerm2 at the stowed prefs folder `~/.config/iterm2`, which 95-dotfiles creates (macOS only)                                                                    | base  |
 | 97-render          | `render.py`: 0 ok, 1 drift refused (warn), 2 config/I/O error (fail); dry run: `render.py --check`, warn only                                                         | base  |
+| 98-markedit        | `markedit_sync.py push`: copy `app-containers/markedit/` into MarkEdit's app container, backing up differing files (macOS only; a missing container only warns)       | base  |
 
 ### Undoing preference changes
 
