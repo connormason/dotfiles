@@ -22,6 +22,7 @@ import time
 import traceback
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 from typing import NamedTuple
 
 # ==================================================================================================
@@ -54,13 +55,15 @@ BACKUP_DIR_MODE:  int = 0o700
 # Types/protocols
 # ==================================================================================================
 
+ChangeKind = Literal['new', 'changed', 'relink']
+
 
 class Change(NamedTuple):
     """
     One file that differs between source and destination.
     """
     name: str
-    kind: str       # 'new' (absent at destination), 'changed' (content differs), 'relink' (destination is a symlink)
+    kind: ChangeKind   # 'new' (absent at destination), 'changed' (content differs), 'relink' (destination is a symlink)
 
 
 # ==================================================================================================
@@ -113,6 +116,7 @@ def plan(src_dir: Path, dest_dir: Path, *, symlink_dest_ok: bool) -> list[Change
     :return: changes in tracked-file order
     """
     changes: list[Change] = []
+
     for name in TRACKED_FILES:
         src, dest = src_dir / name, dest_dir / name
         if src.is_symlink():
@@ -127,6 +131,7 @@ def plan(src_dir: Path, dest_dir: Path, *, symlink_dest_ok: bool) -> list[Change
             changes.append(Change(name, 'new'))
         elif src.read_bytes() != dest.read_bytes():
             changes.append(Change(name, 'changed'))
+
     return changes
 
 
@@ -237,8 +242,10 @@ def push(repo: Path, container: Path, *, dry_run: bool) -> int:
 
         if change.kind == 'changed':
             info(f'backed up {change.name} to {backup(dest, stamp)}')
+
         copy_file(src, dest)
         info(f'pushed {change.name} ({change.kind})')
+
     return 0
 
 
@@ -276,6 +283,7 @@ def pull(repo: Path, container: Path, *, dry_run: bool, force: bool) -> int:
 
         copy_file(container / change.name, repo_dir / change.name)
         info(f'pulled {change.name} ({change.kind})')
+
     return 0
 
 
@@ -307,7 +315,10 @@ def parse_args(argv: Sequence[str] | None = None) -> Args:
 
     parser = argparse.ArgumentParser(
         description="Sync MarkEdit's configuration between this repo and its app container",
-        formatter_class=functools.partial(argparse.RawTextHelpFormatter, max_help_position=50),
+        formatter_class=functools.partial(
+            argparse.RawTextHelpFormatter,
+            max_help_position=50,
+        ),
     )
     parser.add_argument(
         'command',
@@ -342,7 +353,7 @@ def parse_args(argv: Sequence[str] | None = None) -> Args:
         help='Report when nothing needs to change',
     )
 
-    args    = parser.parse_args(argv, namespace=Args())
+    args = parser.parse_args(argv, namespace=Args())
     VERBOSE = args.verbose
     return args
 
@@ -360,9 +371,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args      = parse_args(argv)
         repo      = Path(args.repo)
         container = Path(args.container)
+
         if args.command == 'push':
             return push(repo, container, dry_run=args.dry_run)
         return pull(repo, container, dry_run=args.dry_run, force=args.force)
+
     except Exception as exc:
         error(f'unexpected {type(exc).__name__}: {exc}')
         if VERBOSE:

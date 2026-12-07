@@ -48,11 +48,11 @@ TRACK_CLAUDE_PREFLIGHT_LINES: int = 8
 # Dotfiles commands
 #
 # Thin wrappers over the layered engine (stow.sh, bootstrap/bootstrap.sh, scripts/dotfiles/render.py)
-#   - stow:         Link stow packages from every layer into $HOME
-#   - render:       Render settings files from per-layer fragments
+#   - stow:          Link stow packages from every layer into $HOME
+#   - render:        Render settings files from per-layer fragments
 #   - markedit-push: Copy the tracked MarkEdit config into the app's sandboxed container
 #   - markedit-pull: Copy in-app MarkEdit config edits back into the repo
-#   - track-claude: Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
+#   - track-claude:  Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
 # ==================================================================================================
 
 
