@@ -15,8 +15,16 @@ from cli.infra.config import DOTFILES_DIR
 from cli.infra.config import MAKEFILE
 from cli.infra.config import MAKEFILE_HELP_COL_SPACING
 from cli.infra.config import SCRIPT_PATH
+from cli.infra.config import ExitCode
+from cli.utils.branches import BranchAction
+from cli.utils.branches import BranchVerdict
+from cli.utils.branches import delete_branch
+from cli.utils.branches import find_prunable_branches
+from cli.utils.formatting import folduser
+from cli.utils.prompts import confirm
 from cli.utils.scripts import check_script_validity
 from cli.utils.shell import shell_command
+from cli.utils.styling import optstyle
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.styling import unstyle
@@ -24,6 +32,7 @@ from cli.utils.styling import unstyle
 __all__ = [
     'DiagnoseCommand',
     'MakefileCommand',
+    'PruneBranchesCommand',
 ]
 
 
@@ -32,6 +41,7 @@ __all__ = [
 #
 # General repository maintenance commands:
 #   - diagnose: Generate diagnostic report for python environment debug
+#   - prune-branches: Delete local branches whose pull request has already merged
 #   - makefile: Generate Makefile targets from registered Command classes
 #     - Parses all registered commands and creates equivalent Make targets
 #     - Organizes targets by command group
@@ -183,3 +193,116 @@ class DiagnoseCommand(Command):
             *(['--json']                                                     if args.json                   else []),
             *(['--output', str(args.output)]                                 if args.output                 else []),
         ], indent=3)
+
+
+class PruneBranchesCommand(Command):
+    """
+    Delete local branches whose pull request has already merged (dry run unless --delete is given)
+    """
+    name:   ClassVar[str] = 'prune-branches'
+    group:  ClassVar[str] = 'Utilities'
+    epilog: ClassVar[str] = (
+        'A branch is deleted only when its pull request merged (into any target branch) and its tip is the merged\n'
+        'commit or one of its ancestors, so squash-merged branches are found and unmerged local commits are kept.\n'
+        'Checked-out branches, the default branch, and long-lived names (main, dev-*, release/*, backup/*) are\n'
+        'skipped.'
+    )
+
+    class Args(argparse.Namespace):
+        delete:       bool      # --delete
+        yes:          bool      # --yes
+        prune_remote: bool      # --prune-remote
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        def add_prune_opts() -> None:
+            prune_opts = parser.add_argument_group('Prune options')
+            prune_opts.add_argument(
+                '-d',
+                '--delete',
+                action='store_true',
+                help='Delete the merged branches (default: only list what would be deleted)',
+            )
+            prune_opts.add_argument(
+                '-y',
+                '--yes',
+                action='store_true',
+                help='Skip the confirmation prompt when deleting',
+            )
+            prune_opts.add_argument(
+                '-p',
+                '--prune-remote',
+                action='store_true',
+                help='Run "git fetch --prune" first to drop stale remote-tracking branches',
+            )
+        add_prune_opts()
+
+    @staticmethod
+    def _print_group(title: str, emoji: str, fg: str, verdicts: list[BranchVerdict]) -> None:
+        """
+        Print one action group: a heading and a line per branch with its reason
+
+        :param title: group heading
+        :param emoji: heading emoji
+        :param fg: heading color
+        :param verdicts: the group's verdicts (nothing is printed when empty)
+        """
+        if not verdicts:
+            return
+
+        printf('')
+        printf(f'{emoji} {title} ({len(verdicts)})', fg=fg, bold=True)
+        width = max(len(verdict.branch.name) for verdict in verdicts)
+        for verdict in verdicts:
+            reason = folduser(verdict.reason) if verdict.action is BranchAction.SKIP else verdict.reason
+            printf(f'{style(verdict.branch.name.ljust(width), fg="bright_white")}  {style(reason, dim=True)}', indent=3)
+
+    def run(self, args: Args) -> None:
+        if args.prune_remote:
+            printf('🧹 Pruning stale remote-tracking branches...', fg='bright_cyan')
+            shell_command(['git', 'fetch', '--prune'], indent=3)
+
+        printf('🔎 Checking local branches against merged pull requests...', fg='bright_cyan')
+        verdicts, used_fallback = find_prunable_branches()
+        if used_fallback:
+            printf(
+                '🟡 GitHub is unreachable: using git history only, which cannot see squash-merged branches',
+                fg='bright_yellow',
+                indent=3,
+            )
+
+        by_action = {action: [v for v in verdicts if v.action is action] for action in BranchAction}
+        deletable = by_action[BranchAction.DELETE]
+        self._print_group('Merged, safe to delete', '🗑 ', 'bright_green', deletable)
+        self._print_group('Kept (not provably merged)', '🟡', 'bright_yellow', by_action[BranchAction.KEEP])
+        self._print_group('Skipped (protected)', '⏩', 'bright_white', by_action[BranchAction.SKIP])
+        printf('')
+
+        if not deletable:
+            printf('✅ No merged branches to delete', fg='bright_green')
+            return
+
+        if not args.delete:
+            printf(f'Run with {optstyle("--delete")} to delete the {len(deletable)} merged branch(es)', dim=True)
+            return
+
+        noun = 'branch' if len(deletable) == 1 else 'branches'
+        if not (args.yes or confirm(f'Delete {len(deletable)} local {noun}?', default=False)):
+            printf('⚠️  Cancelled, no branches deleted', fg='yellow')
+            sys.exit(ExitCode.USER_CANCELLED)
+
+        failures = 0
+        for verdict in deletable:
+            error = delete_branch(verdict.branch)
+            if error is None:
+                printf(
+                    f'✅ Deleted {style(verdict.branch.name, fg="bright_white")} '
+                    f'{style(f"(was {verdict.branch.tip[:7]})", dim=True)}',
+                    fg='bright_green',
+                )
+            else:
+                failures += 1
+                printf(f'❌ Could not delete {verdict.branch.name}: {error}', fg='bright_red')
+
+        if failures:
+            sys.exit(ExitCode.COMMAND_FAILED)
+        printf('Restore a deleted branch with: git branch <name> <sha>', dim=True)
