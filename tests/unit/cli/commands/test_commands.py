@@ -128,7 +128,7 @@ class TestCommandRegistration:
         assert list(command_module.REGISTERED_COMMANDS) == [
             'install', 'dev', 'shell', 'status', 'doctor', 'clean',
             'bootstrap', 'nas-provision', 'nas-deploy', 'ha-pull', 'ha-push',
-            'stow', 'render', 'track-claude',
+            'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude',
             'inventory-hosts', 'inventory-status', 'update-inventory', 'vault-decrypt', 'vault-encrypt',
             'install-uv', 'install-hatch',
             'install-hooks', 'prepare-hooks', 'uninstall-hooks', 'run-hooks', 'pre',

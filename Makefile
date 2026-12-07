@@ -3,7 +3,7 @@
 #
 # Auto-generated via `run.py makefile`
 #
-.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy ha-pull ha-push stow render track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync makefile diagnose config
+.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy ha-pull ha-push stow render markedit-push markedit-pull track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync makefile diagnose config
 
 BRIGHT_GREEN := \033[0;92m
 BRIGHT_WHITE := \033[0;97m
@@ -31,6 +31,8 @@ help: ## Show this help message
 	@echo "$(BRIGHT_WHITE)Dotfiles:$(NC)"
 	@echo "  $(YELLOW)stow                $(NC) Link stow packages from every layer into the home directory (stow.sh)"
 	@echo "  $(YELLOW)render              $(NC) Render settings files from per-layer fragments (scripts/dotfiles/render.py)"
+	@echo "  $(YELLOW)markedit-push       $(NC) Copy the tracked MarkEdit config from the repo into the app's container (scripts/dotfiles/markedit_sync.py)"
+	@echo "  $(YELLOW)markedit-pull       $(NC) Copy in-app MarkEdit config edits from the app's container into the repo (scripts/dotfiles/markedit_sync.py)"
 	@echo "  $(YELLOW)track-claude        $(NC) Ingest new ~/.claude agents, commands, skills, hooks, and rules into the repo"
 	@echo ""
 	@echo "$(BRIGHT_WHITE)Inventory:$(NC)"
@@ -115,6 +117,12 @@ stow: ## Link stow packages from every layer into the home directory (stow.sh)
 
 render: ## Render settings files from per-layer fragments (scripts/dotfiles/render.py)
 	@python3 run.py render
+
+markedit-push: ## Copy the tracked MarkEdit config from the repo into the app's container (scripts/dotfiles/markedit_sync.py)
+	@python3 run.py markedit-push
+
+markedit-pull: ## Copy in-app MarkEdit config edits from the app's container into the repo (scripts/dotfiles/markedit_sync.py)
+	@python3 run.py markedit-pull
 
 track-claude: ## Ingest new ~/.claude agents, commands, skills, hooks, and rules into the repo
 	@python3 run.py track-claude

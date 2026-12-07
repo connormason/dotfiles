@@ -1,5 +1,5 @@
 """
-Unit tests for the change-ledger entries of the 80-repos, 90-python, 95-dotfiles, and 97-render stages
+Unit tests for the change-ledger entries of the 80-repos, 90-python, 95-dotfiles, 97-render, and 98-markedit stages
 """
 from __future__ import annotations
 
@@ -192,3 +192,76 @@ class TestRenderChanges:
         result = _stage(shell, '97-render', {**env, 'BOOTSTRAP_DRY_RUN': '1'})
         assert result.returncode == 0, result.stderr
         assert _ledger(env) == ['render: settings out of sync']
+
+
+class TestMarkeditChanges:
+    """
+    Tests for 98-markedit change entries (real markedit_sync.py into the isolated HOME)
+    """
+    CONTAINER = 'Library/Containers/app.cyan.markedit/Data/Documents'
+
+    @pytest.fixture
+    def container(self, env: dict[str, str]) -> Path:
+        """
+        MarkEdit's Documents directory inside the isolated HOME
+        """
+        path = Path(env['HOME']) / self.CONTAINER
+        path.mkdir(parents=True)
+        return path
+
+    def test_first_push_is_recorded_and_second_is_not(
+        self,
+        shell: str,
+        env: dict[str, str],
+        container: Path,
+    ) -> None:
+        """
+        Test that copying config is recorded and an in-sync push records nothing more
+        """
+        env = {**env, 'DOTFILES_OS': 'darwin'}
+
+        first = _stage(shell, '98-markedit', env)
+        assert first.returncode == 0, first.stderr
+        assert _ledger(env) == ['markedit: pushed config']
+        assert (container / 'settings.json').is_file()
+
+        second = _stage(shell, '98-markedit', env)
+        assert second.returncode == 0, second.stderr
+        assert _ledger(env) == ['markedit: pushed config']
+
+    def test_dry_run_records_drift_and_writes_nothing(
+        self,
+        shell: str,
+        env: dict[str, str],
+        container: Path,
+    ) -> None:
+        """
+        Test that a dry run against an empty container records the drift without copying
+        """
+        env = {**env, 'DOTFILES_OS': 'darwin', 'BOOTSTRAP_DRY_RUN': '1'}
+
+        result = _stage(shell, '98-markedit', env)
+        assert result.returncode == 0, result.stderr
+        assert _ledger(env) == ['markedit: config out of sync']
+        assert list(container.iterdir()) == []
+
+    def test_missing_container_warns_and_records_nothing(self, shell: str, env: dict[str, str]) -> None:
+        """
+        Test that a machine where MarkEdit never launched passes the stage without a change
+        """
+        env = {**env, 'DOTFILES_OS': 'darwin'}
+
+        result = _stage(shell, '98-markedit', env)
+        assert result.returncode == 0, result.stderr
+        assert 'launch MarkEdit once' in result.stderr
+        assert _ledger(env) == []
+
+    def test_skipped_on_linux(self, shell: str, env: dict[str, str]) -> None:
+        """
+        Test that the macOS-only stage exits cleanly without touching anything on Linux
+        """
+        env = {**env, 'DOTFILES_OS': 'linux'}
+
+        result = _stage(shell, '98-markedit', env)
+        assert result.returncode == 0, result.stderr
+        assert _ledger(env) == []

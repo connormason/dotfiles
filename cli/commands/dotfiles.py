@@ -1,5 +1,5 @@
 """
-Dotfiles commands (stow, render, track-claude)
+Dotfiles commands (stow, render, markedit-push, markedit-pull, track-claude)
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import ClassVar
 
 from cli.infra.command import Command
 from cli.infra.config import CLAUDE_STOW_DIR
+from cli.infra.config import MARKEDIT_SYNC_SCRIPT
 from cli.infra.config import RENDER_SCRIPT
 from cli.infra.config import STOW_SCRIPT
 from cli.infra.config import ExitCode
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     'TRACK_CLAUDE_PREFLIGHT_LINES',
+    'MarkeditPullCommand',
+    'MarkeditPushCommand',
     'RenderCommand',
     'StowCommand',
     'TrackClaudeCommand',
@@ -45,9 +48,11 @@ TRACK_CLAUDE_PREFLIGHT_LINES: int = 8
 # Dotfiles commands
 #
 # Thin wrappers over the layered engine (stow.sh, bootstrap/bootstrap.sh, scripts/dotfiles/render.py)
-#   - stow:         Link stow packages from every layer into $HOME
-#   - render:       Render settings files from per-layer fragments
-#   - track-claude: Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
+#   - stow:          Link stow packages from every layer into $HOME
+#   - render:        Render settings files from per-layer fragments
+#   - markedit-push: Copy the tracked MarkEdit config into the app's sandboxed container
+#   - markedit-pull: Copy in-app MarkEdit config edits back into the repo
+#   - track-claude:  Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
 # ==================================================================================================
 
 
@@ -150,6 +155,87 @@ class RenderCommand(Command):
             ('--check', args.check),
             ('--force', args.force),
             ('-v',      args.verbose),
+        ):
+            if enabled:
+                cmd.append(flag)
+
+        result = shell_command(cmd, check=False)
+        sys.exit(result.returncode)
+
+
+class MarkeditPushCommand(Command):
+    """
+    Copy the tracked MarkEdit config from the repo into the app's container (scripts/dotfiles/markedit_sync.py)
+    """
+    name:  ClassVar[str] = 'markedit-push'
+    group: ClassVar[str] = 'Dotfiles'
+
+    class Args(argparse.Namespace):
+        dry_run: bool       # --dry-run
+        verbose: bool       # --verbose
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            '-n',
+            '--dry-run',
+            action='store_true',
+            help='Report what would change; write nothing',
+        )
+        parser.add_argument(
+            '-v',
+            '--verbose',
+            action='store_true',
+            help='Report when nothing needs to change',
+        )
+
+    def run(self, args: Args) -> None:
+        cmd: list[str] = [sys.executable, str(MARKEDIT_SYNC_SCRIPT), 'push']
+        if args.dry_run:
+            cmd.append('--dry-run')
+        if args.verbose:
+            cmd.append('-v')
+
+        result = shell_command(cmd, check=False)
+        sys.exit(result.returncode)
+
+
+class MarkeditPullCommand(Command):
+    """
+    Copy in-app MarkEdit config edits from the app's container into the repo (scripts/dotfiles/markedit_sync.py)
+    """
+    name:  ClassVar[str] = 'markedit-pull'
+    group: ClassVar[str] = 'Dotfiles'
+
+    class Args(argparse.Namespace):
+        dry_run: bool       # --dry-run
+        force:   bool       # --force
+        verbose: bool       # --verbose
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            '-n',
+            '--dry-run',
+            action='store_true',
+            help='Report what would change; write nothing',
+        )
+        parser.add_argument(
+            '--force',
+            action='store_true',
+            help='Overwrite repo files that have uncommitted changes',
+        )
+        parser.add_argument(
+            '-v',
+            '--verbose',
+            action='store_true',
+            help='Report when nothing needs to change',
+        )
+
+    def run(self, args: Args) -> None:
+        cmd: list[str] = [sys.executable, str(MARKEDIT_SYNC_SCRIPT), 'pull']
+        for flag, enabled in (
+            ('--dry-run', args.dry_run),
+            ('--force',   args.force),
+            ('-v',        args.verbose),
         ):
             if enabled:
                 cmd.append(flag)
