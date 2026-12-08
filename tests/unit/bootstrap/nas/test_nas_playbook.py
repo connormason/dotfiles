@@ -12,12 +12,20 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.unit.roles.test_alerting_roles import _run_tasks
+from tests.unit.roles.test_alerting_roles import needs_ansible
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PLAYBOOK  = REPO_ROOT / 'playbooks' / 'nas_bootstrap.yml'
 ROLES     = REPO_ROOT / 'roles'
 LIB       = REPO_ROOT / 'bootstrap' / 'lib.sh'
 
 ANSIBLE_PLAYBOOK = Path(sys.executable).parent / 'ansible-playbook'
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
 
 
 def _role_defaults(role: str) -> dict[str, object]:
@@ -37,6 +45,57 @@ def _role_task(role: str, name: str) -> dict[str, Any]:  # Any: heterogeneous, y
     matches = [task for task in tasks if task.get('name') == name]
     assert len(matches) == 1, f'expected exactly one task named {name!r}'
     return matches[0]
+
+
+def _collect_tags(node: object) -> set[str]:
+    """
+    Collect every value of a ``tags`` key anywhere inside a yaml-loaded task structure
+
+    :param node: yaml-loaded structure (nested dicts and lists)
+    :return: all tag names found, whether written as a string or a list
+    """
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == 'tags':
+                found.update([value] if isinstance(value, str) else value)
+            else:
+                found |= _collect_tags(value)
+    elif isinstance(node, list):
+        for item in node:
+            found |= _collect_tags(item)
+    return found
+
+
+def _role_tags(role: str) -> set[str]:
+    """
+    Return every tag carried by a task anywhere in a role's tasks/*.yml (block members and included files included)
+    """
+    tags: set[str] = set()
+    for path in sorted((ROLES / role / 'tasks').glob('*.yml')):
+        tags |= _collect_tags(yaml.safe_load(path.read_text(encoding='utf-8')))
+    return tags
+
+
+def _includes() -> list[dict[str, Any]]:  # Any: heterogeneous, yaml-loaded task structure
+    """
+    Return the include_role tasks of the NAS play, in order
+    """
+    play = yaml.safe_load(PLAYBOOK.read_text(encoding='utf-8'))[0]
+    return [task for task in play['tasks'] if 'ansible.builtin.include_role' in task]
+
+
+def _apply_tags(include: dict[str, Any]) -> set[str]:  # Any: yaml task
+    """
+    Return the tags an include_role applies to the tasks inside the role, whether written as a string or a list
+    """
+    apply_tags = include['ansible.builtin.include_role']['apply']['tags']
+    return {apply_tags} if isinstance(apply_tags, str) else set(apply_tags)
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestPlaybookSyntax:
@@ -169,6 +228,54 @@ class TestDotfilesRole:
         assert engine['failed_when'].count('stdout_lines | default([])') == 1
         assert 'stdout_lines | default([])' in engine['changed_when']
 
+    @needs_ansible
+    def test_update_ignores_failing_git_hooks(self, tmp_path: Path) -> None:
+        """
+        Test that a failing post-checkout hook in the clone (prek's uv-sync with uv off PATH) cannot fail the update
+        """
+        identity = {
+            'GIT_AUTHOR_NAME':     'test',
+            'GIT_AUTHOR_EMAIL':    'test@example.invalid',
+            'GIT_COMMITTER_NAME':  'test',
+            'GIT_COMMITTER_EMAIL': 'test@example.invalid',
+        }
+
+        def git(*args: str, cwd: Path) -> str:
+            result = subprocess.run(
+                ['git', *args],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=True,
+                env={**os.environ, **identity},
+            )
+            return result.stdout.strip()
+
+        origin = tmp_path / 'origin'
+        origin.mkdir()
+        git('init', '--initial-branch=main', cwd=origin)
+        (origin / 'engine.txt').write_text('engine\n', encoding='utf-8')
+        git('add', 'engine.txt', cwd=origin)
+        git('commit', '--message=init', cwd=origin)
+
+        clone = tmp_path / 'clone'
+        git('clone', str(origin), str(clone), cwd=tmp_path)
+        git('checkout', '-b', 'other', cwd=clone)  # forces the module to switch back to main
+
+        hook = clone / '.git' / 'hooks' / 'post-checkout'
+        hook.write_text('#!/bin/sh\necho "exec: uv: not found" >&2\nexit 127\n', encoding='utf-8')
+        hook.chmod(0o755)
+
+        update       = _role_task('dotfiles', 'Clone or update the dotfiles repository')
+        code, output = _run_tasks(
+            tmp_path, 'dotfiles', [update],
+            '-e', f'dotfiles_repo_url={origin}',
+            '-e', f'dotfiles_repo_dir={clone}',
+        )
+
+        assert code == 0, output
+        assert git('rev-parse', '--abbrev-ref', 'HEAD', cwd=clone) == 'main'
+
 
 class TestHaosRole:
     """
@@ -260,52 +367,6 @@ class TestPlaybookOrder:
         task = next(task for task in play['tasks'] if task.get('name') == 'Update apt package index')
         assert 'always' in task['tags']
         assert task['ansible.builtin.apt']['cache_valid_time'] == 86400
-
-
-def _collect_tags(node: object) -> set[str]:
-    """
-    Collect every value of a ``tags`` key anywhere inside a yaml-loaded task structure
-
-    :param node: yaml-loaded structure (nested dicts and lists)
-    :return: all tag names found, whether written as a string or a list
-    """
-    found: set[str] = set()
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == 'tags':
-                found.update([value] if isinstance(value, str) else value)
-            else:
-                found |= _collect_tags(value)
-    elif isinstance(node, list):
-        for item in node:
-            found |= _collect_tags(item)
-    return found
-
-
-def _role_tags(role: str) -> set[str]:
-    """
-    Return every tag carried by a task anywhere in a role's tasks/*.yml (block members and included files included)
-    """
-    tags: set[str] = set()
-    for path in sorted((ROLES / role / 'tasks').glob('*.yml')):
-        tags |= _collect_tags(yaml.safe_load(path.read_text(encoding='utf-8')))
-    return tags
-
-
-def _includes() -> list[dict[str, Any]]:  # Any: heterogeneous, yaml-loaded task structure
-    """
-    Return the include_role tasks of the NAS play, in order
-    """
-    play = yaml.safe_load(PLAYBOOK.read_text(encoding='utf-8'))[0]
-    return [task for task in play['tasks'] if 'ansible.builtin.include_role' in task]
-
-
-def _apply_tags(include: dict[str, Any]) -> set[str]:  # Any: yaml task
-    """
-    Return the tags an include_role applies to the tasks inside the role, whether written as a string or a list
-    """
-    apply_tags = include['ansible.builtin.include_role']['apply']['tags']
-    return {apply_tags} if isinstance(apply_tags, str) else set(apply_tags)
 
 
 class TestPlaybookTags:

@@ -74,12 +74,19 @@
       Commit and push it, or discard it, then re-run. The clone was not touched.
   when: dotfiles_clone.stat.exists
 
+# Git returns a hook's exit status, so a failing hook fails a checkout or merge that already happened. The clone's prek
+# shims (uv-sync on post-checkout/post-merge/post-rewrite) run `uv`, which lives in Linuxbrew and is on PATH only in
+# login shells, never in this SSH session. The hooks are developer tooling; the update runs without them.
 - name: Clone or update the dotfiles repository
   ansible.builtin.git:
     repo: "{{ dotfiles_repo_url }}"
     dest: "{{ dotfiles_repo_dir }}"
     version: "{{ dotfiles_repo_version }}"
     update: true
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: core.hooksPath
+    GIT_CONFIG_VALUE_0: /dev/null
 
 - name: Look for the engine
   ansible.builtin.stat:
