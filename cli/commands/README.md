@@ -17,7 +17,7 @@ of targets in the generated `Makefile`.
 | [`testing.py`](testing.py)           | Testing             | `test`, `test-full`, `test-unit`, `test-integration`, `test-cov`, `test-analyze`            |
 | [`analysis.py`](analysis.py)         | Static Analysis     | `docs-audit`                                                                                |
 | [`dependencies.py`](dependencies.py) | Dependencies        | `lock`, `lock-check`, `lock-upgrade`, `lock-sync`                                           |
-| [`utilities.py`](utilities.py)       | Utilities           | `makefile`, `diagnose`                                                                      |
+| [`utilities.py`](utilities.py)       | Utilities           | `makefile`, `diagnose`, `prune-branches`                                                    |
 | [`tool_config.py`](tool_config.py)   | Utilities           | `config`                                                                                    |
 | [`medialink.py`](medialink.py)       | Utilities           | `medialink`                                                                                 |
 
