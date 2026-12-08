@@ -143,6 +143,18 @@ class TestDeployOneService:
             for flag in ('--omit-dir-times', '--exclude=.backups/', '--exclude=.DS_Store'):
                 assert flag in call
 
+    @pytest.mark.parametrize('service', ['glance', 'all'])
+    def test_rsync_skips_the_home_assistant_vm_mirror(self, env: dict[str, str], service: str) -> None:
+        """
+        Test that rsync leaves out services/homeassistant/config/, the HAOS VM mirror that ha-push deploys
+        """
+        _run(env, service)
+
+        rsync_calls = [call for call in _calls(env) if call.startswith('rsync ')]
+        assert rsync_calls
+        for call in rsync_calls:
+            assert '--exclude=/homeassistant/config/' in call
+
     def test_key_adds_identity_and_host_key_policy(self, env: dict[str, str]) -> None:
         """
         Test that NAS_SSH_KEY reaches both the rsync transport and the ssh call

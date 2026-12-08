@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -115,6 +116,34 @@ class TestServicesRole:
         opts = _task('services', 'Sync compose files to the NAS')['ansible.posix.synchronize']['rsync_opts']
         for opt in ('--omit-dir-times', '--exclude=.backups/', '--exclude=.DS_Store'):
             assert opt in opts
+
+    def test_sync_skips_the_home_assistant_vm_mirror(self) -> None:
+        """
+        Test that the sync leaves out services/homeassistant/config/, the HAOS VM mirror that ha-push deploys
+        """
+        opts = _task('services', 'Sync compose files to the NAS')['ansible.posix.synchronize']['rsync_opts']
+        assert '--exclude=/homeassistant/config/' in opts
+
+    @pytest.mark.skipif(shutil.which('rsync') is None, reason='rsync not installed')
+    def test_sync_filters_leave_the_home_assistant_mirror_behind(self, tmp_path: Path) -> None:
+        """
+        Test that real rsync, given the role's filters, skips homeassistant/config/ but not other services' config/
+        """
+        source = tmp_path / 'services'
+        for relative in (
+            'homeassistant/compose.yml.disabled',
+            'homeassistant/config/automations.yaml',
+            'glance/compose.yml',
+            'glance/config/glance.yml',
+        ):
+            _write(source / relative, 'x\n')
+
+        opts   = _task('services', 'Sync compose files to the NAS')['ansible.posix.synchronize']['rsync_opts']
+        target = tmp_path / 'docker'
+        subprocess.run(['rsync', '-a', *opts, f'{source}/', f'{target}/'], check=True, capture_output=True)
+
+        copied = sorted(str(path.relative_to(target)) for path in target.rglob('*') if path.is_file())
+        assert copied == ['glance/compose.yml', 'glance/config/glance.yml', 'homeassistant/compose.yml.disabled']
 
     def test_role_and_script_share_the_same_rsync_filters(self) -> None:
         """
