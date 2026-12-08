@@ -12,6 +12,9 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.unit.roles.test_alerting_roles import _run_tasks
+from tests.unit.roles.test_alerting_roles import needs_ansible
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PLAYBOOK  = REPO_ROOT / 'playbooks' / 'nas_bootstrap.yml'
 ROLES     = REPO_ROOT / 'roles'
@@ -168,6 +171,49 @@ class TestDotfilesRole:
         assert 'rc | default(1)' in engine['failed_when']
         assert engine['failed_when'].count('stdout_lines | default([])') == 1
         assert 'stdout_lines | default([])' in engine['changed_when']
+
+    @needs_ansible
+    def test_update_ignores_failing_git_hooks(self, tmp_path: Path) -> None:
+        """
+        Test that a failing post-checkout hook in the clone (prek's uv-sync with uv off PATH) cannot fail the update
+        """
+        identity = {
+            'GIT_AUTHOR_NAME':     'test',
+            'GIT_AUTHOR_EMAIL':    'test@example.invalid',
+            'GIT_COMMITTER_NAME':  'test',
+            'GIT_COMMITTER_EMAIL': 'test@example.invalid',
+        }
+
+        def git(*args: str, cwd: Path) -> str:
+            result = subprocess.run(
+                ['git', *args], cwd=cwd, capture_output=True, text=True, check=True, env={**os.environ, **identity},
+            )
+            return result.stdout.strip()
+
+        origin = tmp_path / 'origin'
+        origin.mkdir()
+        git('init', '--initial-branch=main', cwd=origin)
+        (origin / 'engine.txt').write_text('engine\n', encoding='utf-8')
+        git('add', 'engine.txt', cwd=origin)
+        git('commit', '--message=init', cwd=origin)
+
+        clone = tmp_path / 'clone'
+        git('clone', str(origin), str(clone), cwd=tmp_path)
+        git('checkout', '-b', 'other', cwd=clone)  # forces the module to switch back to main
+
+        hook = clone / '.git' / 'hooks' / 'post-checkout'
+        hook.write_text('#!/bin/sh\necho "exec: uv: not found" >&2\nexit 127\n', encoding='utf-8')
+        hook.chmod(0o755)
+
+        update = _role_task('dotfiles', 'Clone or update the dotfiles repository')
+        code, output = _run_tasks(
+            tmp_path, 'dotfiles', [update],
+            '-e', f'dotfiles_repo_url={origin}',
+            '-e', f'dotfiles_repo_dir={clone}',
+        )
+
+        assert code == 0, output
+        assert git('rev-parse', '--abbrev-ref', 'HEAD', cwd=clone) == 'main'
 
 
 class TestHaosRole:
