@@ -796,6 +796,36 @@ python3 run.py diagnose --json --output diag.json
 | `-j/--json`                    | JSON output                                                      |
 | `-o/--output FILEPATH`         | explicit output path                                             |
 
+#### `prune-branches`
+
+Delete local branches whose pull request has already merged. It lists what it would delete and changes nothing unless
+`--delete` is given. Run it from the repository root; it queries GitHub through `gh`.
+
+```bash
+python3 run.py prune-branches                  # dry run: list merged, kept, and skipped branches
+python3 run.py prune-branches --delete         # delete the merged branches after a confirmation prompt
+python3 run.py prune-branches -d -y -p         # delete without prompting, after "git fetch --prune"
+```
+
+| Option              | Effect                                                           |
+| ------------------- | ---------------------------------------------------------------- |
+| `-d/--delete`       | delete the merged branches (default: list only)                  |
+| `-y/--yes`          | skip the confirmation prompt                                     |
+| `-p/--prune-remote` | run `git fetch --prune` first to drop stale remote-tracking refs |
+
+**Behavior:** each branch is looked up with `gh pr list --state merged --head <branch>`, so squash- and rebase-merged
+branches are found and the target branch (`main`, `dev-patch`, ...) is whatever the pull request merged into. A branch
+is deleted only when its tip is the commit that merged or an ancestor of it; commits made after the merge keep the
+branch (the reason shows how many). If the merged head commit is not local, it is fetched from `refs/pull/<N>/head` on
+`origin` (objects only). Fork pull requests that reuse the branch name are ignored.
+
+Branches that are checked out in any worktree, the default branch (`origin/HEAD`), names matching `main`, `master`,
+`develop`, `dev`, `dev-*`, `release/*`, or `backup/*`, and any branch that other merged pull requests targeted are
+skipped. Branches with no merged pull request are kept. When `gh` is missing or every query fails, the command falls
+back to git history (`merged into origin/HEAD`), which cannot see squash merges, and says so. Deleted branches print
+their former sha so one can be restored with `git branch <name> <sha>`. Cancelling at the prompt exits `3`; a failed
+deletion exits `1` after the remaining branches are processed.
+
 #### `config`
 
 Open a tool's config file in your editor, by tool name. The editor is `$VISUAL`, then `$EDITOR`, then `vi`; a multi-word

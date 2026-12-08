@@ -104,6 +104,11 @@ python3 run.py install-uv
 python3 run.py install-hatch
 python3 run.py diagnose
 
+# List local branches whose pull request already merged (any target branch); --delete removes them (-y skips the
+# prompt, -p runs git fetch --prune first)
+python3 run.py prune-branches
+python3 run.py prune-branches --delete
+
 # Generate Makefile from run.py commands
 python3 run.py makefile
 
@@ -118,9 +123,8 @@ python3 run.py medialink once --dry-run
 
 `bootstrap`, `stow`, `render`, `markedit-push`, and `markedit-pull` wrap `bootstrap/bootstrap.sh`, `stow.sh`,
 `scripts/dotfiles/render.py`, and `scripts/dotfiles/markedit_sync.py`; `doctor`
-and `track-claude` run their own logic in `run.py`; `test` and its `test-*` siblings run subsets of the suite through the uv wrapper. (`doctor` belongs to
-the Setup & Environment group and `bootstrap` to Bootstrap & Deploy; the grouping is only the help layout.) See
-[`docs/RUN_PY_REFERENCE.md`](../docs/RUN_PY_REFERENCE.md) for options. They are stdlib-only, so bare
+and `track-claude` run their own logic in `run.py`; `test` and its `test-*` siblings run subsets of the suite through
+the uv wrapper. (`doctor` belongs to the Setup & Environment group and `bootstrap` to Bootstrap & Deploy; the grouping is only the help layout.) See [`docs/RUN_PY_REFERENCE.md`](../docs/RUN_PY_REFERENCE.md) for options. They are stdlib-only, so bare
 `python3 run.py <command>` works (see the note above).
 
 ```bash
