@@ -301,7 +301,7 @@ class TestClassifyWithPRs:
         Test that a merged head absent locally is fetched via refs/pull/N/head and then used to prove the merge
         """
         remote = tmp_path / 'remote.git'
-        subprocess.run(['git', 'init', '--quiet', '--bare', str(remote)], check=True)
+        subprocess.run(['git', 'init', '--quiet', '--bare', '--initial-branch=main', str(remote)], check=True)
         git('remote', 'add', 'origin', str(remote))
         git('push', '--quiet', 'origin', 'main')
         tip = git('rev-parse', 'main')
