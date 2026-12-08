@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Final
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,15 +43,17 @@ if TYPE_CHECKING:
 # Constants and errors
 # ==================================================================================================
 
-EXIT_SUCCESS        = 0
-EXIT_COMMAND_FAILED = 1
-EXIT_SETUP_ERROR    = 2
-EXIT_USER_CANCELLED = 3
+# Exit codes
+EXIT_SUCCESS:        Final[int] = 0
+EXIT_COMMAND_FAILED: Final[int] = 1
+EXIT_SETUP_ERROR:    Final[int] = 2
+EXIT_USER_CANCELLED: Final[int] = 3
 
-GH_QUERY_WORKERS = 8
+# `gh` query ThreadPoolExecutor worker count
+GH_QUERY_WORKERS: Final[int] = 8
 
 # Long-lived branches that are never deleted, whatever their pull request history says
-PROTECTED_BRANCH_PATTERNS: tuple[str, ...] = (
+PROTECTED_BRANCH_PATTERNS: Final[tuple[str, ...]] = (
     'main',
     'master',
     'develop',
@@ -219,9 +222,9 @@ def require_repository() -> None:
         result = git('rev-parse', '--is-inside-work-tree')
     except OSError as e:
         raise PruneError('git is not installed') from e
-
-    if result.returncode != 0:
-        raise PruneError('not inside a git repository')
+    else:
+        if result.returncode != 0:
+            raise PruneError('not inside a git repository')
 
 
 def list_local_branches() -> list[LocalBranch]:
@@ -282,18 +285,18 @@ def fetch_merged_prs(branch: str) -> list[MergedPR] | None:
         records = json.loads(result.stdout)
     except json.JSONDecodeError:
         return None
-
-    prs = [
-        MergedPR(
-            number=record['number'],
-            base=record['baseRefName'],
-            head_oid=record['headRefOid'],
-            merged_at=record.get('mergedAt') or '',
-        )
-        for record in records
-        if not record.get('isCrossRepository')
-    ]
-    return sorted(prs, key=lambda pr: pr.merged_at, reverse=True)
+    else:
+        prs: list[MergedPR] = [
+            MergedPR(
+                number=record['number'],
+                base=record['baseRefName'],
+                head_oid=record['headRefOid'],
+                merged_at=record.get('mergedAt') or '',
+            )
+            for record in records
+            if not record.get('isCrossRepository')
+        ]
+        return sorted(prs, key=lambda pr: pr.merged_at, reverse=True)
 
 
 def has_commit(oid: str) -> bool:
@@ -476,10 +479,10 @@ def confirm(prompt_text: str, *, default: bool = False) -> bool:
     except EOFError:
         printf()
         return False
-
-    if not answer:
-        return default
-    return answer in ('y', 'yes')
+    else:
+        if not answer:
+            return default
+        return answer in ('y', 'yes')
 
 
 # ==================================================================================================
@@ -564,6 +567,7 @@ def print_group(title: str, emoji: str, fg: str, verdicts: list[BranchVerdict]) 
 
     printf()
     printf(f'{emoji} {style(f"{title} ({len(verdicts)})", fg=fg, bold=True)}')
+
     width = max(len(verdict.branch.name) for verdict in verdicts)
     for verdict in verdicts:
         name = style(verdict.branch.name.ljust(width), fg='bright_white')
@@ -589,16 +593,19 @@ def prune(args: Args) -> int:
     verdicts, used_fallback = find_prunable_branches()
     if used_fallback:
         printf(
-            style('🟡 GitHub is unreachable: using git history only, which cannot see squash-merged branches',
-                  fg='bright_yellow'),
+            style(
+                '🟡 GitHub is unreachable: using git history only, which cannot see squash-merged branches',
+                fg='bright_yellow',
+            ),
             indent=3,
         )
 
     by_action = {action: [v for v in verdicts if v.action is action] for action in BranchAction}
     deletable = by_action[BranchAction.DELETE]
-    print_group('Merged, safe to delete', '🗑 ', 'bright_green',  deletable)
-    print_group('Kept (not provably merged)', '🟡', 'bright_yellow', by_action[BranchAction.KEEP])
-    print_group('Skipped (protected)', '⏩', 'bright_white',  by_action[BranchAction.SKIP])
+
+    print_group('Merged, safe to delete',     '🗑 ', 'bright_green',  deletable)
+    print_group('Kept (not provably merged)', '🟡',  'bright_yellow', by_action[BranchAction.KEEP])
+    print_group('Skipped (protected)',        '⏩',  'bright_white',  by_action[BranchAction.SKIP])
     printf()
 
     if not deletable:
@@ -606,8 +613,12 @@ def prune(args: Args) -> int:
         return EXIT_SUCCESS
 
     if not args.delete:
-        printf(style(f'Run with {style("--delete", fg="yellow")} to delete the {len(deletable)} merged branch(es)',
-                     dim=True))
+        printf(
+            style(
+                f'Run with {style("--delete", fg="yellow")} to delete the {len(deletable)} merged branch(es)',
+                dim=True,
+            )
+        )
         return EXIT_SUCCESS
 
     noun = 'branch' if len(deletable) == 1 else 'branches'

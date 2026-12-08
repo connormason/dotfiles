@@ -24,6 +24,11 @@ if TYPE_CHECKING:
     import argparse
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
 def _parse(*argv: str) -> argparse.Namespace:
     """
     Parse a run.py command line into the typed root namespace
@@ -44,6 +49,11 @@ def _run(monkeypatch: pytest.MonkeyPatch, *argv: str, returncode: int = 0) -> li
     monkeypatch.setattr('cli.commands.utilities.shell_command', fake_shell)
     get_commands()['prune-branches'](_parse('prune-branches', *argv))
     return calls
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestPruneBranchesArguments:
@@ -89,10 +99,10 @@ class TestPruneBranchesRun:
     @pytest.mark.parametrize(
         ('argv', 'flags'),
         [
-            ([],                                         []),
-            (['--delete'],                               ['--delete']),
-            (['-d', '-y', '-p'],                         ['--delete', '--yes', '--prune-remote']),
-            (['--prune-remote'],                         ['--prune-remote']),
+            ([],                 []),
+            (['--delete'],       ['--delete']),
+            (['-d', '-y', '-p'], ['--delete', '--yes', '--prune-remote']),
+            (['--prune-remote'], ['--prune-remote']),
         ],
     )
     def test_forwards_flags_to_the_script(
@@ -116,8 +126,9 @@ class TestPruneBranchesRun:
 
         assert kwargs['cwd'] == DOTFILES_DIR
         assert kwargs['check'] is False
+
         assert 'capture_output' not in kwargs
-        assert 'indent' not in kwargs
+        assert 'indent'         not in kwargs
 
     def test_success_returns_normally(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """

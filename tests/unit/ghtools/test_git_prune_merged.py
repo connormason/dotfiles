@@ -65,6 +65,33 @@ require_repository     = module.require_repository
 
 
 # ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _commit(git: GitRunner, message: str) -> str:
+    """
+    Add an empty commit to the checked-out branch and return its sha
+    """
+    git('commit', '--quiet', '--allow-empty', '-m', message)
+    return git('rev-parse', 'HEAD')
+
+
+def _verdict(name: str, action: Any, reason: str = 'because') -> Any:
+    """
+    Build a verdict for a branch with a fixed tip
+    """
+    return module.BranchVerdict(_branch(name, '1' * 40), action, reason)
+
+
+def _plain(text: str) -> str:
+    """
+    Strip ANSI escape sequences from captured output
+    """
+    return re.sub(r'\x1b\[[0-9;]*m', '', text)
+
+
+# ==================================================================================================
 # Fixtures
 # ==================================================================================================
 
@@ -98,17 +125,42 @@ def git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitRunner:
     return run
 
 
-# ==================================================================================================
-# Helpers + mock constructors
-# ==================================================================================================
+@pytest.fixture
+def prune(monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[int, list[str]]]:
+    """
+    Run ``main`` against canned verdicts, returning its exit code and the names of the branches it deleted
+
+    Keyword arguments: ``verdicts`` (the classification result), ``confirmed`` (the prompt answer), ``failing``
+    (branch names whose deletion fails), ``fallback`` (whether the git-history fallback was used).
+    """
+    def run_main(
+        *argv: str,
+        verdicts: list[Any],
+        confirmed: bool = True,
+        failing: tuple[str, ...] = (),
+        fallback: bool = False,
+    ) -> tuple[int, list[str]]:
+        deleted: list[str] = []
+
+        def fake_delete(branch: Any) -> str | None:
+            if branch.name in failing:
+                return 'boom'
+            deleted.append(branch.name)
+            return None
+
+        monkeypatch.setattr(module, 'require_repository',     lambda: None)
+        monkeypatch.setattr(module, 'find_prunable_branches', lambda: (verdicts, fallback))
+        monkeypatch.setattr(module, 'delete_branch',          fake_delete)
+        monkeypatch.setattr(module, 'confirm',                lambda *_a, **_k: confirmed)
+
+        return module.main(list(argv)), deleted
+
+    return run_main
 
 
-def _commit(git: GitRunner, message: str) -> str:
-    """
-    Add an empty commit to the checked-out branch and return its sha
-    """
-    git('commit', '--quiet', '--allow-empty', '-m', message)
-    return git('rev-parse', 'HEAD')
+# ==================================================================================================
+# Mock constructors
+# ==================================================================================================
 
 
 def _branch(name: str, tip: str, worktree: Path | None = None) -> Any:
@@ -650,55 +702,8 @@ class TestRequireRepository:
 
 
 # ==================================================================================================
-# Command line
+# Unit tests: command line
 # ==================================================================================================
-
-
-def _verdict(name: str, action: Any, reason: str = 'because') -> Any:
-    """
-    Build a verdict for a branch with a fixed tip
-    """
-    return module.BranchVerdict(_branch(name, '1' * 40), action, reason)
-
-
-def _plain(text: str) -> str:
-    """
-    Strip ANSI escape sequences from captured output
-    """
-    return re.sub(r'\x1b\[[0-9;]*m', '', text)
-
-
-@pytest.fixture
-def prune(monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[int, list[str]]]:
-    """
-    Run ``main`` against canned verdicts, returning its exit code and the names of the branches it deleted
-
-    Keyword arguments: ``verdicts`` (the classification result), ``confirmed`` (the prompt answer), ``failing``
-    (branch names whose deletion fails), ``fallback`` (whether the git-history fallback was used).
-    """
-    def run_main(
-        *argv: str,
-        verdicts: list[Any],
-        confirmed: bool = True,
-        failing: tuple[str, ...] = (),
-        fallback: bool = False,
-    ) -> tuple[int, list[str]]:
-        deleted: list[str] = []
-
-        def fake_delete(branch: Any) -> str | None:
-            if branch.name in failing:
-                return 'boom'
-            deleted.append(branch.name)
-            return None
-
-        monkeypatch.setattr(module, 'require_repository',    lambda: None)
-        monkeypatch.setattr(module, 'find_prunable_branches', lambda: (verdicts, fallback))
-        monkeypatch.setattr(module, 'delete_branch',          fake_delete)
-        monkeypatch.setattr(module, 'confirm',                lambda *_a, **_k: confirmed)
-
-        return module.main(list(argv)), deleted
-
-    return run_main
 
 
 class TestArguments:
