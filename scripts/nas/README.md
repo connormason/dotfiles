@@ -56,8 +56,9 @@ NAS_HOST=<host> NAS_USER=<user> [NAS_SSH_KEY=<path>] scripts/nas/deploy-services
 - `all` syncs the whole `services/` tree to `~/docker/`. A single service syncs `services/compose.base.yml` to
   `~/docker/compose.base.yml` and `services/<service>/` to `~/docker/<service>/`. Either way the script then runs
   `~/docker/deploy.sh <service|all>` on the NAS over `ssh`.
-- Files named `*.j2` and `.env`, `.backups/` directories and `.DS_Store` files are never copied, directory times are not
-  copied (so re-syncing an unchanged tree is a no-op), and nothing is deleted on the NAS.
+- Files named `*.j2` and `.env`, `.backups/` directories and `.DS_Store` files are never copied, nor is
+  `homeassistant/config/` (the HAOS VM mirror, deployed with `run.py ha-push`). Directory times are not copied (so
+  re-syncing an unchanged tree is a no-op), and nothing is deleted on the NAS.
 - A `NAS_HOST` or `NAS_USER` that starts with `-` is refused, and `--` precedes the operands of `rsync` and `ssh`, so
   neither command can read the destination as an option. The `NAS_SSH_KEY` path is single-quoted inside the string
   passed to `rsync -e`, which `rsync` splits on whitespace, so a path with spaces stays one word; a path that itself

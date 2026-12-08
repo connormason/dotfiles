@@ -43,8 +43,8 @@ files; you report precise, located findings so the main agent can fix them.
   NAS (rsync never deletes).
 - Secrets: a service ships `services/<svc>/env.j2` and sets `env_file: <svc>/.env`; the `services` role renders it from
   vault-backed inventory variables with mode `0600`, and only for services that have an enabled `compose.yml`. The sync
-  excludes `*.j2`, `.env`, `.backups/`, `.DS_Store`. `inventory/` is a separate, gitignored repo and is not reviewable
-  here.
+  excludes `*.j2`, `.env`, `.backups/`, `.DS_Store` and `homeassistant/config/`. `inventory/` is a separate, gitignored
+  repo and is not reviewable here.
 - LinuxServer.io apps use `PUID=1000`/`PGID=1000` and `/storage/media/config/<name>:/config`; media mounts come from
   `/storage/media`. Caddy routes come from `tailscale_services` (inventory) through
   `roles/tailscale/templates/Caddyfile.j2`, which proxies to `<name>:<port>` on `nas-network`.
