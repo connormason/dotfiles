@@ -799,7 +799,11 @@ python3 run.py diagnose --json --output diag.json
 #### `prune-branches`
 
 Delete local branches whose pull request has already merged. It lists what it would delete and changes nothing unless
-`--delete` is given. Run it from the repository root; it queries GitHub through `gh`.
+`--delete` is given. The command is a wrapper: it runs the stowed
+[`git-prune-merged`](../stow/ghtools/.local/bin/git-prune-merged) script on this repository (from the repository root,
+with the terminal attached so the confirmation prompt works) and exits with the script's exit code. The same script is
+available in every repository as `git prune-merged` once the `ghtools` stow package is linked
+(`python3 run.py stow ghtools`); see [`stow/README.md`](../stow/README.md#pruning-merged-branches).
 
 ```bash
 python3 run.py prune-branches                  # dry run: list merged, kept, and skipped branches

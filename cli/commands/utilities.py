@@ -14,17 +14,10 @@ from cli.infra.config import DIAGNOSTIC_SCRIPT_PATH
 from cli.infra.config import DOTFILES_DIR
 from cli.infra.config import MAKEFILE
 from cli.infra.config import MAKEFILE_HELP_COL_SPACING
+from cli.infra.config import PRUNE_MERGED_SCRIPT
 from cli.infra.config import SCRIPT_PATH
-from cli.infra.config import ExitCode
-from cli.utils.branches import BranchAction
-from cli.utils.branches import BranchVerdict
-from cli.utils.branches import delete_branch
-from cli.utils.branches import find_prunable_branches
-from cli.utils.formatting import folduser
-from cli.utils.prompts import confirm
 from cli.utils.scripts import check_script_validity
 from cli.utils.shell import shell_command
-from cli.utils.styling import optstyle
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.styling import unstyle
@@ -57,6 +50,8 @@ class PruneBranchesCommand(Command):
     name:   ClassVar[str] = 'prune-branches'
     group:  ClassVar[str] = 'Utilities'
     epilog: ClassVar[str] = (
+        'Runs the stowed git-prune-merged script on this repository. The same script is available in any\n'
+        'repository as "git prune-merged" once the ghtools stow package is linked (run.py stow ghtools).\n'
         'A branch is deleted only when its pull request merged (into any target branch) and its tip is the merged\n'
         'commit or one of its ancestors, so squash-merged branches are found and unmerged local commits are kept.\n'
         'Checked-out branches, the default branch, and long-lived names (main, dev-*, release/*, backup/*) are\n'
@@ -91,77 +86,22 @@ class PruneBranchesCommand(Command):
             )
         add_prune_opts()
 
-    @staticmethod
-    def _print_group(title: str, emoji: str, fg: str, verdicts: list[BranchVerdict]) -> None:
-        """
-        Print one action group: a heading and a line per branch with its reason
-
-        :param title: group heading
-        :param emoji: heading emoji
-        :param fg: heading color
-        :param verdicts: the group's verdicts (nothing is printed when empty)
-        """
-        if not verdicts:
-            return
-
-        printf('')
-        printf(f'{emoji} {title} ({len(verdicts)})', fg=fg, bold=True)
-
-        width = max(len(verdict.branch.name) for verdict in verdicts)
-        for verdict in verdicts:
-            reason = folduser(verdict.reason) if verdict.action is BranchAction.SKIP else verdict.reason
-            printf(f'{style(verdict.branch.name.ljust(width), fg="bright_white")}  {style(reason, dim=True)}', indent=3)
-
     def run(self, args: Args) -> None:
-        if args.prune_remote:
-            printf('🧹 Pruning stale remote-tracking branches...', fg='bright_cyan')
-            shell_command(['git', 'fetch', '--prune'], indent=3)
+        check_script_validity(PRUNE_MERGED_SCRIPT, 'git-prune-merged script')
 
-        printf('🔎 Checking local branches against merged pull requests...', fg='bright_cyan')
-        verdicts, used_fallback = find_prunable_branches()
-        if used_fallback:
-            printf(
-                '🟡 GitHub is unreachable: using git history only, which cannot see squash-merged branches',
-                fg='bright_yellow',
-                indent=3,
-            )
-
-        by_action = {action: [v for v in verdicts if v.action is action] for action in BranchAction}
-        deletable = by_action[BranchAction.DELETE]
-
-        self._print_group('Merged, safe to delete',     '🗑 ', 'bright_green',  deletable)
-        self._print_group('Kept (not provably merged)', '🟡',  'bright_yellow', by_action[BranchAction.KEEP])
-        self._print_group('Skipped (protected)',        '⏩',  'bright_white',  by_action[BranchAction.SKIP])
-        printf('')
-
-        if not deletable:
-            printf('✅ No merged branches to delete', fg='bright_green')
-            return
-        if not args.delete:
-            printf(f'Run with {optstyle("--delete")} to delete the {len(deletable)} merged branch(es)', dim=True)
-            return
-
-        noun = 'branch' if len(deletable) == 1 else 'branches'
-        if not (args.yes or confirm(f'Delete {len(deletable)} local {noun}?', default=False)):
-            printf('⚠️  Cancelled, no branches deleted', fg='yellow')
-            sys.exit(ExitCode.USER_CANCELLED)
-
-        failures = 0
-        for verdict in deletable:
-            error = delete_branch(verdict.branch)
-            if error is None:
-                printf(
-                    f'✅ Deleted {style(verdict.branch.name, fg="bright_white")} '
-                    f'{style(f"(was {verdict.branch.tip[:7]})", dim=True)}',
-                    fg='bright_green',
-                )
-            else:
-                failures += 1
-                printf(f'❌ Could not delete {verdict.branch.name}: {error}', fg='bright_red')
-
-        if failures:
-            sys.exit(ExitCode.COMMAND_FAILED)
-        printf('Restore a deleted branch with: git branch <name> <sha>', dim=True)
+        # Inherit stdio (no capture, no indent) so the script's confirmation prompt can read the terminal
+        result = shell_command(
+            [
+                str(PRUNE_MERGED_SCRIPT),
+                *(['--delete']       if args.delete       else []),
+                *(['--yes']          if args.yes          else []),
+                *(['--prune-remote'] if args.prune_remote else []),
+            ],
+            cwd=DOTFILES_DIR,
+            check=False,
+        )
+        if result.returncode != 0:
+            sys.exit(result.returncode)
 
 
 class DiagnoseCommand(Command):

@@ -1,8 +1,9 @@
 """
-Unit tests for the prune-branches command
+Unit tests for the prune-branches command (a wrapper around the stowed git-prune-merged script)
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,29 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 import cli.commands  # noqa: F401  (registers every command)
 from cli.infra.command import get_commands
-from cli.infra.config import ExitCode
+from cli.infra.config import DOTFILES_DIR
+from cli.infra.config import PRUNE_MERGED_SCRIPT
 from cli.infra.main import Args
 from cli.infra.main import build_parser
-from cli.utils.branches import BranchAction
-from cli.utils.branches import BranchVerdict
-from cli.utils.branches import LocalBranch
-from cli.utils.styling import unstyle
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable
-
-
-# ==================================================================================================
-# Helpers
-# ==================================================================================================
-
-
-def _verdict(name: str, action: BranchAction, reason: str = 'because') -> BranchVerdict:
-    """
-    Build a verdict for a branch with a fixed tip
-    """
-    return BranchVerdict(LocalBranch(name=name, tip='1' * 40), action, reason)
 
 
 def _parse(*argv: str) -> argparse.Namespace:
@@ -46,47 +31,19 @@ def _parse(*argv: str) -> argparse.Namespace:
     return build_parser().parse_args(list(argv), namespace=Args())
 
 
-# ==================================================================================================
-# Fixtures
-# ==================================================================================================
-
-
-@pytest.fixture
-def prune(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
+def _run(monkeypatch: pytest.MonkeyPatch, *argv: str, returncode: int = 0) -> list[tuple[list[str], dict[str, object]]]:
     """
-    Run prune-branches against canned verdicts, returning the names of the branches it deleted
-
-    Keyword arguments: ``verdicts`` (the classification result), ``confirmed`` (the prompt answer), ``failing``
-    (branch names whose deletion fails), ``fallback`` (whether the git-history fallback was used).
+    Run prune-branches with the script call recorded (command and keyword args) and exiting with ``returncode``
     """
-    def run(
-        *argv: str,
-        verdicts: list[BranchVerdict],
-        confirmed: bool = True,
-        failing: tuple[str, ...] = (),
-        fallback: bool = False,
-    ) -> list[str]:
-        deleted: list[str] = []
+    calls: list[tuple[list[str], dict[str, object]]] = []
 
-        def fake_delete(branch: LocalBranch) -> str | None:
-            if branch.name in failing:
-                return 'boom'
-            deleted.append(branch.name)
-            return None
+    def fake_shell(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, returncode, stdout='', stderr='')
 
-        monkeypatch.setattr('cli.commands.utilities.find_prunable_branches', lambda: (verdicts, fallback))
-        monkeypatch.setattr('cli.commands.utilities.delete_branch',          fake_delete)
-        monkeypatch.setattr('cli.commands.utilities.confirm',                lambda *_a, **_k: confirmed)
-
-        get_commands()['prune-branches'](_parse('prune-branches', *argv))
-        return deleted
-
-    return run
-
-
-# ==================================================================================================
-# Unit tests
-# ==================================================================================================
+    monkeypatch.setattr('cli.commands.utilities.shell_command', fake_shell)
+    get_commands()['prune-branches'](_parse('prune-branches', *argv))
+    return calls
 
 
 class TestPruneBranchesArguments:
@@ -120,96 +77,60 @@ class TestPruneBranchesArguments:
 
 class TestPruneBranchesRun:
     """
-    Tests for the prune-branches run flow
+    Tests for the prune-branches wrapper
     """
-    VERDICTS: tuple[BranchVerdict, ...] = (
-        _verdict('merged-a', BranchAction.DELETE),
-        _verdict('merged-b', BranchAction.DELETE),
-        _verdict('wip',      BranchAction.KEEP),
-        _verdict('main',     BranchAction.SKIP),
+    def test_script_exists_and_is_executable(self) -> None:
+        """
+        Test that the configured path points at the stowed script and that it can be executed
+        """
+        assert PRUNE_MERGED_SCRIPT.is_file()
+        assert os.access(PRUNE_MERGED_SCRIPT, os.X_OK)
+
+    @pytest.mark.parametrize(
+        ('argv', 'flags'),
+        [
+            ([],                                         []),
+            (['--delete'],                               ['--delete']),
+            (['-d', '-y', '-p'],                         ['--delete', '--yes', '--prune-remote']),
+            (['--prune-remote'],                         ['--prune-remote']),
+        ],
     )
-
-    def test_dry_run_lists_without_deleting(
+    def test_forwards_flags_to_the_script(
         self,
-        prune: Callable[..., list[str]],
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """
-        Test that the default run reports every group, deletes nothing, and points at --delete
-        """
-        deleted = prune(verdicts=list(self.VERDICTS))
-        out     = unstyle(capsys.readouterr().out)
-
-        assert deleted == []
-        for name in ('merged-a', 'merged-b', 'wip', 'main'):
-            assert name in out
-        assert 'Run with --delete' in out
-
-    def test_delete_with_yes_removes_the_merged_branches(
-        self,
-        prune: Callable[..., list[str]],
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """
-        Test that --delete --yes deletes only the DELETE verdicts and prints the sha for restoring them
-        """
-        deleted = prune('--delete', '--yes', verdicts=list(self.VERDICTS))
-        out     = unstyle(capsys.readouterr().out)
-
-        assert deleted == ['merged-a', 'merged-b']
-        assert 'was 1111111' in out
-
-    def test_declined_confirmation_deletes_nothing(self, prune: Callable[..., list[str]]) -> None:
-        """
-        Test that answering no to the prompt cancels with the user-cancelled exit code
-        """
-        deleted: list[str] = []
-        with pytest.raises(SystemExit) as exc_info:
-            deleted = prune('--delete', verdicts=list(self.VERDICTS), confirmed=False)
-
-        assert exc_info.value.code == ExitCode.USER_CANCELLED
-        assert deleted == []
-
-    def test_failed_deletion_exits_nonzero_after_trying_the_rest(self, prune: Callable[..., list[str]]) -> None:
-        """
-        Test that one failing deletion does not stop the others but fails the command
-        """
-        with pytest.raises(SystemExit) as exc_info:
-            prune('--delete', '--yes', verdicts=list(self.VERDICTS), failing=('merged-a',))
-
-        assert exc_info.value.code == ExitCode.COMMAND_FAILED
-
-    def test_nothing_to_delete(self, prune: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]) -> None:
-        """
-        Test that a run with no merged branches says so, even with --delete
-        """
-        deleted = prune('--delete', '--yes', verdicts=[_verdict('wip', BranchAction.KEEP)])
-
-        assert deleted == []
-        assert 'No merged branches to delete' in unstyle(capsys.readouterr().out)
-
-    def test_fallback_warning(self, prune: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]) -> None:
-        """
-        Test that the git-history fallback is announced
-        """
-        prune(verdicts=list(self.VERDICTS), fallback=True)
-        assert 'GitHub is unreachable' in unstyle(capsys.readouterr().out)
-
-    def test_prune_remote_fetches_first(
-        self,
-        prune: Callable[..., list[str]],
         monkeypatch: pytest.MonkeyPatch,
+        argv: list[str],
+        flags: list[str],
     ) -> None:
         """
-        Test that --prune-remote runs git fetch --prune before classifying
+        Test that the script is run with exactly the flags that were given
         """
-        calls: list[list[str]] = []
+        [(cmd, _kwargs)] = _run(monkeypatch, *argv)
+        assert cmd == [str(PRUNE_MERGED_SCRIPT), *flags]
 
-        def fake_shell(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            calls.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')
+    def test_runs_from_the_repo_root_with_inherited_stdio(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that the script runs in this repository, and that its output is neither captured nor indented so the
+        confirmation prompt can read the terminal
+        """
+        [(_cmd, kwargs)] = _run(monkeypatch)
 
-        monkeypatch.setattr('cli.commands.utilities.shell_command', fake_shell)
-        prune('--prune-remote', verdicts=list(self.VERDICTS))
+        assert kwargs['cwd'] == DOTFILES_DIR
+        assert kwargs['check'] is False
+        assert 'capture_output' not in kwargs
+        assert 'indent' not in kwargs
 
-        assert calls == [['git', 'fetch', '--prune']]
+    def test_success_returns_normally(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that a zero exit from the script does not exit run.py
+        """
+        _run(monkeypatch)
+
+    @pytest.mark.parametrize('returncode', [1, 2, 3])
+    def test_script_exit_code_is_propagated(self, monkeypatch: pytest.MonkeyPatch, returncode: int) -> None:
+        """
+        Test that a failing script (deletion error, setup error, cancelled prompt) exits run.py with the same code
+        """
+        with pytest.raises(SystemExit) as exc_info:
+            _run(monkeypatch, returncode=returncode)
+
+        assert exc_info.value.code == returncode

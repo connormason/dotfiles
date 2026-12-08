@@ -290,7 +290,7 @@ python3 run.py install-uv
 python3 run.py install-hatch
 python3 run.py diagnose
 
-# List local branches whose pull request already merged; --delete removes them
+# List local branches whose pull request already merged; --delete removes them (in any repo: `git prune-merged`)
 python3 run.py prune-branches
 python3 run.py prune-branches --delete
 

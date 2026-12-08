@@ -1,9 +1,12 @@
 """
-Unit tests for the merged-branch pruning helpers
+Unit tests for stow/ghtools/.local/bin/git-prune-merged
 """
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -13,25 +16,52 @@ from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-
-from cli.utils import branches as branches_module
-from cli.utils.branches import BranchAction
-from cli.utils.branches import LocalBranch
-from cli.utils.branches import MergedPR
-from cli.utils.branches import classify_by_git
-from cli.utils.branches import classify_with_prs
-from cli.utils.branches import default_branch
-from cli.utils.branches import delete_branch
-from cli.utils.branches import fetch_merged_prs
-from cli.utils.branches import find_prunable_branches
-from cli.utils.branches import list_local_branches
-from cli.utils.branches import protected_reason
-
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import ModuleType
 
     GitRunner = Callable[..., str]
+
+REPO_ROOT   = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / 'stow' / 'ghtools' / '.local' / 'bin' / 'git-prune-merged'
+
+
+def _load_module() -> ModuleType:
+    """
+    Import the extension-less ``git-prune-merged`` script as module ``git_prune_merged``
+    """
+    loader = importlib.machinery.SourceFileLoader('git_prune_merged', str(SCRIPT_PATH))
+    spec   = importlib.util.spec_from_loader('git_prune_merged', loader)
+    assert spec is not None
+
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['git_prune_merged'] = module
+
+    # The script lives in a stow package: keep exec_module from leaving a __pycache__ that stow would link into $HOME
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+module = _load_module()
+
+BranchAction           = module.BranchAction
+LocalBranch            = module.LocalBranch
+MergedPR               = module.MergedPR
+PruneError             = module.PruneError
+classify_by_git        = module.classify_by_git
+classify_with_prs      = module.classify_with_prs
+default_branch         = module.default_branch
+delete_branch          = module.delete_branch
+fetch_merged_prs       = module.fetch_merged_prs
+find_prunable_branches = module.find_prunable_branches
+list_local_branches    = module.list_local_branches
+protected_reason       = module.protected_reason
+require_repository     = module.require_repository
 
 
 # ==================================================================================================
@@ -64,7 +94,7 @@ def git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitRunner:
 
     run('init', '--quiet', '--initial-branch=main')
     run('commit', '--quiet', '--allow-empty', '-m', 'root')
-    monkeypatch.setattr(branches_module, 'capture_command', fake_capture)
+    monkeypatch.setattr(module, 'run', fake_capture)
     return run
 
 
@@ -81,14 +111,14 @@ def _commit(git: GitRunner, message: str) -> str:
     return git('rev-parse', 'HEAD')
 
 
-def _branch(name: str, tip: str, worktree: Path | None = None) -> LocalBranch:
+def _branch(name: str, tip: str, worktree: Path | None = None) -> Any:
     """
     Build a LocalBranch value
     """
     return LocalBranch(name=name, tip=tip, worktree=worktree)
 
 
-def _pr(number: int, head_oid: str, base: str = 'main', merged_at: str = '2026-01-01T00:00:00Z') -> MergedPR:
+def _pr(number: int, head_oid: str, base: str = 'main', merged_at: str = '2026-01-01T00:00:00Z') -> Any:
     """
     Build a MergedPR value
     """
@@ -115,7 +145,7 @@ class TestFetchMergedPRs:
             calls.append(cmd)
             return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr='')
 
-        monkeypatch.setattr(branches_module, 'capture_command', fake_capture)
+        monkeypatch.setattr(module, 'run', fake_capture)
         return calls
 
     def test_parses_sorts_and_drops_fork_prs(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,7 +213,7 @@ class TestFetchMergedPRs:
         def missing(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             raise FileNotFoundError(cmd[0])
 
-        monkeypatch.setattr(branches_module, 'capture_command', missing)
+        monkeypatch.setattr(module, 'run', missing)
         assert fetch_merged_prs('feature') is None
 
 
@@ -456,14 +486,14 @@ class TestFindPrunableBranches:
     @staticmethod
     def _stub_gh(
         monkeypatch: pytest.MonkeyPatch,
-        prs: dict[str, list[MergedPR] | None],
+        prs: dict[str, list[Any] | None],
         *,
         installed: bool = True,
     ) -> None:
         """
         Patch the gh lookup to answer from ``prs`` (branches absent from the mapping have no merged PRs)
         """
-        monkeypatch.setattr(branches_module, 'fetch_merged_prs', lambda name: prs.get(name, []))
+        monkeypatch.setattr(module, 'fetch_merged_prs', lambda name: prs.get(name, []))
         monkeypatch.setattr(shutil,          'which',            lambda _name: '/usr/bin/gh' if installed else None)
 
     def test_classifies_every_branch(self, git: GitRunner, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -586,3 +616,238 @@ class TestDeleteBranch:
         error = delete_branch(_branch('ghost', 'a' * 40))
         assert error is not None
         assert 'ghost' in error
+
+
+class TestRequireRepository:
+    """
+    Tests for require_repository
+    """
+    @pytest.mark.usefixtures('git')
+    def test_inside_a_repository_passes(self) -> None:
+        """
+        Test that a work tree raises nothing
+        """
+        require_repository()
+
+    def test_outside_a_repository_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that a failing rev-parse is reported as not being inside a repository
+        """
+        monkeypatch.setattr(module, 'run', lambda cmd: subprocess.CompletedProcess(cmd, 128, stdout='', stderr='fatal'))
+        with pytest.raises(PruneError, match='not inside a git repository'):
+            require_repository()
+
+    def test_missing_git_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Test that a missing git executable is reported rather than raised as OSError
+        """
+        def missing(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+            raise FileNotFoundError(cmd[0])
+
+        monkeypatch.setattr(module, 'run', missing)
+        with pytest.raises(PruneError, match='git is not installed'):
+            require_repository()
+
+
+# ==================================================================================================
+# Command line
+# ==================================================================================================
+
+
+def _verdict(name: str, action: Any, reason: str = 'because') -> Any:
+    """
+    Build a verdict for a branch with a fixed tip
+    """
+    return module.BranchVerdict(_branch(name, '1' * 40), action, reason)
+
+
+def _plain(text: str) -> str:
+    """
+    Strip ANSI escape sequences from captured output
+    """
+    return re.sub(r'\x1b\[[0-9;]*m', '', text)
+
+
+@pytest.fixture
+def prune(monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[int, list[str]]]:
+    """
+    Run ``main`` against canned verdicts, returning its exit code and the names of the branches it deleted
+
+    Keyword arguments: ``verdicts`` (the classification result), ``confirmed`` (the prompt answer), ``failing``
+    (branch names whose deletion fails), ``fallback`` (whether the git-history fallback was used).
+    """
+    def run_main(
+        *argv: str,
+        verdicts: list[Any],
+        confirmed: bool = True,
+        failing: tuple[str, ...] = (),
+        fallback: bool = False,
+    ) -> tuple[int, list[str]]:
+        deleted: list[str] = []
+
+        def fake_delete(branch: Any) -> str | None:
+            if branch.name in failing:
+                return 'boom'
+            deleted.append(branch.name)
+            return None
+
+        monkeypatch.setattr(module, 'require_repository',    lambda: None)
+        monkeypatch.setattr(module, 'find_prunable_branches', lambda: (verdicts, fallback))
+        monkeypatch.setattr(module, 'delete_branch',          fake_delete)
+        monkeypatch.setattr(module, 'confirm',                lambda *_a, **_k: confirmed)
+
+        return module.main(list(argv)), deleted
+
+    return run_main
+
+
+class TestArguments:
+    """
+    Tests for option parsing
+    """
+    def test_defaults_are_a_dry_run(self) -> None:
+        """
+        Test that no option means list-only without remote pruning
+        """
+        args = module.build_parser().parse_args([], namespace=module.Args())
+        assert (args.delete, args.yes, args.prune_remote) == (False, False, False)
+
+    @pytest.mark.parametrize(
+        ('argv', 'attr'),
+        [
+            (['-d'],             'delete'),
+            (['--delete'],       'delete'),
+            (['-y'],             'yes'),
+            (['--yes'],          'yes'),
+            (['-p'],             'prune_remote'),
+            (['--prune-remote'], 'prune_remote'),
+        ],
+    )
+    def test_flags_set_their_attribute(self, argv: list[str], attr: str) -> None:
+        """
+        Test that each short and long flag sets the matching attribute
+        """
+        args = module.build_parser().parse_args(argv, namespace=module.Args())
+        assert getattr(args, attr) is True
+
+
+class TestMain:
+    """
+    Tests for the main run flow
+    """
+    VERDICTS: tuple[Any, ...] = (
+        _verdict('merged-a', BranchAction.DELETE),
+        _verdict('merged-b', BranchAction.DELETE),
+        _verdict('wip',      BranchAction.KEEP),
+        _verdict('main',     BranchAction.SKIP),
+    )
+
+    def test_dry_run_lists_without_deleting(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the default run reports every group, deletes nothing, and points at --delete
+        """
+        code, deleted = prune(verdicts=list(self.VERDICTS))
+        out           = _plain(capsys.readouterr().out)
+
+        assert (code, deleted) == (0, [])
+        for name in ('merged-a', 'merged-b', 'wip', 'main'):
+            assert name in out
+        assert 'Run with --delete' in out
+
+    def test_delete_with_yes_removes_the_merged_branches(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that --delete --yes deletes only the DELETE verdicts and prints the sha for restoring them
+        """
+        code, deleted = prune('--delete', '--yes', verdicts=list(self.VERDICTS))
+
+        assert (code, deleted) == (0, ['merged-a', 'merged-b'])
+        assert 'was 1111111' in _plain(capsys.readouterr().out)
+
+    def test_declined_confirmation_deletes_nothing(self, prune: Callable[..., tuple[int, list[str]]]) -> None:
+        """
+        Test that answering no to the prompt cancels with the user-cancelled exit code
+        """
+        assert prune('--delete', verdicts=list(self.VERDICTS), confirmed=False) == (3, [])
+
+    def test_failed_deletion_exits_nonzero_after_trying_the_rest(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+    ) -> None:
+        """
+        Test that one failing deletion does not stop the others but fails the run
+        """
+        code, deleted = prune('--delete', '--yes', verdicts=list(self.VERDICTS), failing=('merged-a',))
+
+        assert code == 1
+        assert deleted == ['merged-b']
+
+    def test_nothing_to_delete(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that a run with no merged branches says so, even with --delete
+        """
+        code, deleted = prune('--delete', '--yes', verdicts=[_verdict('wip', BranchAction.KEEP)])
+
+        assert (code, deleted) == (0, [])
+        assert 'No merged branches to delete' in _plain(capsys.readouterr().out)
+
+    def test_fallback_warning(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the git-history fallback is announced
+        """
+        prune(verdicts=list(self.VERDICTS), fallback=True)
+        assert 'GitHub is unreachable' in _plain(capsys.readouterr().out)
+
+    @pytest.mark.parametrize(('returncode', 'expected_code'), [(0, 0), (1, 2)])
+    def test_prune_remote_fetches_first(
+        self,
+        prune: Callable[..., tuple[int, list[str]]],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        returncode: int,
+        expected_code: int,
+    ) -> None:
+        """
+        Test that --prune-remote runs git fetch --prune first and a failed fetch stops the run
+        """
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, returncode, stdout='', stderr='')
+
+        monkeypatch.setattr(subprocess, 'run', fake_run)
+        code, _deleted = prune('--prune-remote', verdicts=list(self.VERDICTS))
+
+        assert calls == [['git', 'fetch', '--prune']]
+        assert code == expected_code
+        if returncode:
+            assert 'git fetch --prune failed' in _plain(capsys.readouterr().err)
+
+    def test_outside_a_repository_exits_with_setup_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that running outside a repository prints an error and exits 2 without touching anything
+        """
+        monkeypatch.setattr(module, 'run', lambda cmd: subprocess.CompletedProcess(cmd, 128, stdout='', stderr='fatal'))
+
+        assert module.main([]) == 2
+        assert 'not inside a git repository' in _plain(capsys.readouterr().err)
