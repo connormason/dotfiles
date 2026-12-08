@@ -30,6 +30,116 @@ pytestmark = [
 ]
 
 
+STARTUP_BUDGET_MS = 300   # on a machine whose calibration run takes CALIBRATION_MS or less
+CALIBRATION_MS    = 25
+TIMING_SAMPLES    = 3
+PTY_TIMEOUT       = 10    # seconds before a terminal run is killed and the test fails
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def run_zsh_with_tty(
+    home: Home,
+    command: str,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[bytes], float]:
+    """
+    Run an interactive zsh command on a pseudo-terminal and return the result with its wall time
+
+    A real terminal is what makes the starship and fzf snippets initialize, which plain pipes never do. The run is
+    killed (with its whole process group) after PTY_TIMEOUT seconds; the test is skipped when no pseudo-terminal can be
+    allocated.
+
+    :param home: isolated HOME to run in
+    :param command: zsh command string
+    :param extra_env: environment overrides layered over the HOME's environment (TERM defaults to xterm-256color)
+    :raises subprocess.TimeoutExpired: if the shell does not exit within PTY_TIMEOUT seconds
+    :return: completed process (stdout holds the terminal output, stderr is empty) and elapsed seconds
+    """
+    import pty  # POSIX-only: imported lazily so test collection works everywhere
+    import select
+
+    try:
+        leader, follower = pty.openpty()
+    except OSError as e:
+        pytest.skip(f'no pseudo-terminal available: {e}')
+
+    proc: subprocess.Popen | None = None
+    try:
+        start = time.monotonic()
+        proc  = subprocess.Popen(
+            ['zsh', '-i', '-c', command],
+            stdin=follower,
+            stdout=follower,
+            stderr=follower,
+            env={**home.env, 'TERM': 'xterm-256color', **(extra_env or {})},
+            cwd=home.path,
+            start_new_session=True,
+        )
+
+        returncode = proc.wait(timeout=PTY_TIMEOUT)
+        elapsed    = time.monotonic() - start
+        output     = b''
+        while select.select([leader], [], [], 0.1)[0]:
+            output += os.read(leader, 65536)
+
+    finally:
+        if (proc is not None) and (proc.poll() is None):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made the shell its group's leader
+            except ProcessLookupError:
+                pass
+            proc.wait()
+
+        os.close(leader)
+        os.close(follower)
+
+    return subprocess.CompletedProcess(proc.args, returncode, output, b''), elapsed
+
+
+def write_fake_tool(path: Path, log: Path, output: str, status: int = 0) -> Path:
+    """
+    Write an executable stand-in that appends its arguments to log, prints output, and exits with status
+
+    :param path: where to create the tool (parent directories are created)
+    :param log: invocation log, one line of arguments per run
+    :param output: text printed on stdout
+    :param status: exit status
+    :return: the tool's path
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> {shlex.quote(str(log))}\n'
+        f"cat <<'EOF'\n{output}\nEOF\nexit {status}\n",
+        encoding='utf-8',
+    )
+    path.chmod(0o755)
+    return path
+
+
+def invocations(log: Path) -> list[str]:
+    """
+    Return the argument lines a fake tool recorded, oldest first
+    """
+    return log.read_text(encoding='utf-8').splitlines() if log.exists() else []
+
+
+def make_older(path: Path, seconds: float) -> None:
+    """
+    Set a file's mtime (not following symlinks) to the given number of seconds ago
+    """
+    when = time.time() - seconds
+    os.utime(path, (when, when), follow_symlinks=False)
+
+
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
+
+
 @dataclass
 class Home:
     """
@@ -58,10 +168,40 @@ class Home:
         return self.run('zsh', '-i', '-c', command)
 
 
-STARTUP_BUDGET_MS = 300   # on a machine whose calibration run takes CALIBRATION_MS or less
-CALIBRATION_MS    = 25
-TIMING_SAMPLES    = 3
-PTY_TIMEOUT       = 10    # seconds before a terminal run is killed and the test fails
+@pytest.fixture(scope='module')
+def home(tmp_path_factory: pytest.TempPathFactory) -> Home:
+    """
+    Stow and render everything into a fresh HOME once per module
+    """
+    path     = tmp_path_factory.mktemp('home')
+    registry = path / '.config' / 'dotfiles' / 'overlays'
+
+    registry.parent.mkdir(parents=True)
+    registry.write_text(f'{FIXTURE}\n', encoding='utf-8')
+
+    env: dict[str, str] = {
+        'HOME':                 str(path),
+        'PATH':                 os.environ['PATH'],
+        'TERM':                 'dumb',
+        'DOTFILES_NO_BANNER':   '1',        # the banner slows and pollutes terminal runs; banner tests opt back in
+        'GIT_CONFIG_NOSYSTEM':  '1',        # keep the machine's system gitconfig out of git assertions
+        'XDG_CONFIG_HOME':      str(path / '.config'),
+        'XDG_STATE_HOME':       str(path / '.local' / 'state'),
+        'XDG_DATA_HOME':        str(path / '.local' / 'share'),
+        'DOTFILES_OS':          'darwin',   # this module tests macOS layout; test_os_layout.py covers Linux
+
+        # the darwin layout has no shell-linux package, so mirror its ~/.zshenv: on a Linux host Debian's
+        # /etc/zsh/zshrc would otherwise run its own unguarded compinit
+        'skip_global_compinit': '1',
+    }
+    result = Home(path, env)
+
+    stowed = result.run('bash', str(REPO_ROOT / 'stow.sh'))
+    assert stowed.returncode == 0, stowed.stdout + stowed.stderr
+
+    rendered = result.run('python3', str(REPO_ROOT / 'scripts' / 'dotfiles' / 'render.py'), '--force')
+    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    return result
 
 
 @dataclass
@@ -117,99 +257,9 @@ def startup_budget() -> StartupBudget:
     return StartupBudget(calib_ms, STARTUP_BUDGET_MS * scale, f'calibrated x{scale:.2f}')
 
 
-def run_zsh_with_tty(
-    home: Home,
-    command: str,
-    extra_env: dict[str, str] | None = None,
-) -> tuple[subprocess.CompletedProcess[bytes], float]:
-    """
-    Run an interactive zsh command on a pseudo-terminal and return the result with its wall time
-
-    A real terminal is what makes the starship and fzf snippets initialize, which plain pipes never do. The run is
-    killed (with its whole process group) after PTY_TIMEOUT seconds; the test is skipped when no pseudo-terminal can be
-    allocated.
-
-    :param home: isolated HOME to run in
-    :param command: zsh command string
-    :param extra_env: environment overrides layered over the HOME's environment (TERM defaults to xterm-256color)
-    :raises subprocess.TimeoutExpired: if the shell does not exit within PTY_TIMEOUT seconds
-    :return: completed process (stdout holds the terminal output, stderr is empty) and elapsed seconds
-    """
-    import pty  # POSIX-only: imported lazily so test collection works everywhere
-    import select
-
-    try:
-        leader, follower = pty.openpty()
-    except OSError as e:
-        pytest.skip(f'no pseudo-terminal available: {e}')
-
-    env  = {**home.env, 'TERM': 'xterm-256color', **(extra_env or {})}
-    proc = None
-    try:
-        start = time.monotonic()
-        proc  = subprocess.Popen(
-            ['zsh', '-i', '-c', command],
-            stdin=follower,
-            stdout=follower,
-            stderr=follower,
-            env=env,
-            cwd=home.path,
-            start_new_session=True,
-        )
-
-        returncode = proc.wait(timeout=PTY_TIMEOUT)
-        elapsed    = time.monotonic() - start
-        output     = b''
-        while select.select([leader], [], [], 0.1)[0]:
-            output += os.read(leader, 65536)
-
-    finally:
-        if (proc is not None) and (proc.poll() is None):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made the shell its group's leader
-            except ProcessLookupError:
-                pass
-            proc.wait()
-
-        os.close(leader)
-        os.close(follower)
-
-    return subprocess.CompletedProcess(proc.args, returncode, output, b''), elapsed
-
-
-@pytest.fixture(scope='module')
-def home(tmp_path_factory: pytest.TempPathFactory) -> Home:
-    """
-    Stow and render everything into a fresh HOME once per module
-    """
-    path     = tmp_path_factory.mktemp('home')
-    registry = path / '.config' / 'dotfiles' / 'overlays'
-    registry.parent.mkdir(parents=True)
-    registry.write_text(f'{FIXTURE}\n', encoding='utf-8')
-
-    env: dict[str, str] = {
-        'HOME':                 str(path),
-        'PATH':                 os.environ['PATH'],
-        'TERM':                 'dumb',
-        'DOTFILES_NO_BANNER':   '1',        # the banner slows and pollutes terminal runs; banner tests opt back in
-        'GIT_CONFIG_NOSYSTEM':  '1',        # keep the machine's system gitconfig out of git assertions
-        'XDG_CONFIG_HOME':      str(path / '.config'),
-        'XDG_STATE_HOME':       str(path / '.local' / 'state'),
-        'XDG_DATA_HOME':        str(path / '.local' / 'share'),
-        'DOTFILES_OS':          'darwin',   # this module tests macOS layout; test_os_layout.py covers Linux
-
-        # the darwin layout has no shell-linux package, so mirror its ~/.zshenv: on a Linux host Debian's
-        # /etc/zsh/zshrc would otherwise run its own unguarded compinit
-        'skip_global_compinit': '1',
-    }
-    result = Home(path, env)
-
-    stowed = result.run('bash', str(REPO_ROOT / 'stow.sh'))
-    assert stowed.returncode == 0, stowed.stdout + stowed.stderr
-
-    rendered = result.run('python3', str(REPO_ROOT / 'scripts' / 'dotfiles' / 'render.py'), '--force')
-    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
-    return result
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestEngine:
@@ -269,6 +319,7 @@ class TestShell:
             start  = time.monotonic()
             result = home.zsh('exit')
             timings.append(time.monotonic() - start)
+
             assert result.returncode == 0
             assert result.stderr     == ''
 
@@ -304,52 +355,16 @@ class TestShell:
         zsh    = shutil.which('zsh')
         assert zsh is not None
 
-        env    = {**home.env, 'PATH': '/usr/bin:/bin', 'DOTFILES_BREW_PROBE': '0'}  # else the probe finds a local brew
         result = subprocess.run(
             [zsh, '-i', '-c', 'cd / && cd ~'],
             capture_output=True,
             text=True,
             check=False,
-            env=env,
+            env={**home.env, 'PATH': '/usr/bin:/bin', 'DOTFILES_BREW_PROBE': '0'},  # else the probe finds a local brew
             cwd=home.path,
         )
         assert result.returncode == 0
         assert result.stderr     == ''
-
-
-def write_fake_tool(path: Path, log: Path, output: str, status: int = 0) -> Path:
-    """
-    Write an executable stand-in that appends its arguments to log, prints output, and exits with status
-
-    :param path: where to create the tool (parent directories are created)
-    :param log: invocation log, one line of arguments per run
-    :param output: text printed on stdout
-    :param status: exit status
-    :return: the tool's path
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> {shlex.quote(str(log))}\n'
-        f"cat <<'EOF'\n{output}\nEOF\nexit {status}\n",
-        encoding='utf-8',
-    )
-    path.chmod(0o755)
-    return path
-
-
-def invocations(log: Path) -> list[str]:
-    """
-    Return the argument lines a fake tool recorded, oldest first
-    """
-    return log.read_text(encoding='utf-8').splitlines() if log.exists() else []
-
-
-def make_older(path: Path, seconds: float) -> None:
-    """
-    Set a file's mtime (not following symlinks) to the given number of seconds ago
-    """
-    when = time.time() - seconds
-    os.utime(path, (when, when), follow_symlinks=False)
 
 
 class TestStartupCaches:
@@ -387,9 +402,8 @@ class TestStartupCaches:
             stdin=subprocess.DEVNULL,
         )
 
-    # ==============================================================================================
     # cached_eval
-    # ==============================================================================================
+    # ----------------------------------------------------------------------------------------------
 
     PROBE = 'cached_eval fake faketool init zsh; print -r -- "status=$? probe=${CACHED_PROBE-unset}"'
 
@@ -588,9 +602,8 @@ class TestStartupCaches:
         assert counts == [1, 1, 2]
         assert set(invocations(log)) == {args}
 
-    # ==============================================================================================
     # compinit
-    # ==============================================================================================
+    # ----------------------------------------------------------------------------------------------
 
     @staticmethod
     def _fake_compaudit(root: Path) -> tuple[Path, Path]:
@@ -629,7 +642,7 @@ class TestStartupCaches:
         fndir, log = self._fake_compaudit(tmp_path)
         env        = self._env(home, tmp_path, FPATH=self._fpath_with(fndir))
 
-        counts     = []
+        counts: list[int] = []
         for _ in range(2):
             result = self._zsh(home, env, 'exit')
             assert result.returncode == 0
@@ -666,8 +679,9 @@ class TestStartupCaches:
             tmp_path / 'bin' / 'pkl', tmp_path / 'pkl.log',
             'autoload -Uz compinit\ncompinit\ntypeset -g CACHED_PROBE_pkl=1',
         )
-        env    = self._env(home, tmp_path, FPATH=self._fpath_with(fndir))
-        probe  = 'print -r -- "probe=$CACHED_PROBE_pkl compinit=${+functions[compinit]}"'
+
+        env   = self._env(home, tmp_path, FPATH=self._fpath_with(fndir))
+        probe = 'print -r -- "probe=$CACHED_PROBE_pkl compinit=${+functions[compinit]}"'
 
         counts: list[int] = []
         for _ in range(2):
@@ -685,6 +699,7 @@ class TestStartupCaches:
         """
         omz = home.path / '.oh-my-zsh'
         omz.mkdir()
+
         (omz / 'oh-my-zsh.sh').write_text(
             'autoload -U compaudit compinit zrecompile\n'
             'ZSH_COMPDUMP="${ZSH_COMPDUMP:-$HOME/.zcompdump-fakehost-$ZSH_VERSION}"\n'
@@ -702,6 +717,7 @@ class TestStartupCaches:
         compinit and compdef are the real functions again afterwards
         """
         fndir, audits = self._fake_compaudit(tmp_path)
+
         env   = self._env(home, tmp_path, FPATH=self._fpath_with(fndir))
         probe = (
             'print -r -- "comps=${_comps[fakeomz]-none},${_comps[semi;colon]-none}"; '
@@ -888,6 +904,7 @@ class TestClaude:
         result = home.zsh('alias cl; print -r -- "ca=${NODE_EXTRA_CA_CERTS-unset}"')
         assert result.returncode == 0, result.stderr
         assert result.stderr == ''
+
         assert 'claude'   in result.stdout
         assert 'ca=unset' in result.stdout
 
@@ -1285,7 +1302,11 @@ class TestOsTools:
         env    = {**home.env, 'PATH': f'{eza.parent}:{home.env["PATH"]}'}
         result = subprocess.run(
             ['zsh', '-i', '-c', 'print -r -- "${(t)EZA_CONFIG_DIR} $EZA_CONFIG_DIR"'],
-            capture_output=True, text=True, check=False, env=env, cwd=home.path,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+            cwd=home.path,
         )
         assert result.returncode == 0
         assert result.stderr == ''
@@ -1306,13 +1327,12 @@ class TestOsTools:
         """
         Test that `ls` is only aliased to eza when eza is installed
         """
-        env    = {**home.env, 'PATH': '/usr/bin:/bin', 'DOTFILES_BREW_PROBE': '0'}
         result = subprocess.run(
             ['zsh', '-i', '-c', 'print -r -- "${aliases[ls]-unset}"'],
             capture_output=True,
             text=True,
             check=False,
-            env=env,
+            env={**home.env, 'PATH': '/usr/bin:/bin', 'DOTFILES_BREW_PROBE': '0'},
             cwd=home.path,
         )
         assert result.returncode == 0
@@ -1345,6 +1365,7 @@ class TestOsTools:
         """
         path       = f'{self._fake_fastfetch(tmp_path)}:{home.env["PATH"]}'
         result, _  = run_zsh_with_tty(home, 'exit', {'PATH': path, **extra_env})
+
         assert result.returncode == 0
         assert (b'FASTFETCH-BANNER' in result.stdout) is shown
 
@@ -1352,13 +1373,16 @@ class TestOsTools:
         """
         Test that a shell whose stdout is a pipe never runs fastfetch, even when the opt-out is unset
         """
-        env    = {**home.env, 'PATH': f'{self._fake_fastfetch(tmp_path)}:{home.env["PATH"]}', 'DOTFILES_NO_BANNER': ''}
         result = subprocess.run(
             ['zsh', '-i', '-c', 'exit'],
             capture_output=True,
             text=True,
             check=False,
-            env=env,
+            env={
+                **home.env,
+                'PATH':               f'{self._fake_fastfetch(tmp_path)}:{home.env["PATH"]}',
+                'DOTFILES_NO_BANNER': '',
+            },
             cwd=home.path,
         )
 
@@ -1414,6 +1438,7 @@ class TestSsh:
         """
         target = (home.path / '.ssh' / relpath).resolve()
         info   = target.stat()
+
         assert info.st_uid == os.getuid()
         assert stat.S_IMODE(info.st_mode) & 0o022 == 0
 
@@ -1425,8 +1450,10 @@ class TestSsh:
         """
         text = (home.path / '.ssh' / 'config.d' / 'personal').read_text(encoding='utf-8')
         assert text.splitlines()[0] == 'Host nas'
+
         assert re.search(r'^\s*HostName\s+nas\.local\s*$', text, re.MULTILINE)
-        assert re.search(r'^\s*ConnectTimeout\s+\d+\s*$', text, re.MULTILINE)
+        assert re.search(r'^\s*ConnectTimeout\s+\d+\s*$',  text, re.MULTILINE)
+
         assert re.search(r'^\s*User\s', text, re.MULTILINE) is None
         assert re.search(r'\d+\.\d+\.\d+\.\d+', text)       is None
 
@@ -1529,6 +1556,7 @@ class TestPortability:
 
         env       = {'PATH': f'{tool.parent}:{home.env["PATH"]}', 'DOTFILES_NO_BANNER': ''}
         result, _ = run_zsh_with_tty(home, 'exit', env)
+
         assert result.returncode == 0
         assert b'FFARGS:' in result.stdout
         assert (b'--logo macOS2' in result.stdout) is self.MACOS
@@ -1580,8 +1608,9 @@ class TestSnippetFallbacks:
         command         = f'source {REPO_ROOT / snippet}; print -r -- "ran=${{{marker}-unset}}"'
         result, _       = run_zsh_with_tty(bare_home, command)
         output          = result.stdout.decode('utf-8', errors='replace')
+
         assert 'command not found' not in output
-        assert 'ran=1' in output
+        assert 'ran=1'                 in output
 
     @pytest.mark.skipif(os.name != 'posix', reason='pseudo-terminals are POSIX-only')
     @pytest.mark.parametrize('tool', ['starship', 'fzf'])
