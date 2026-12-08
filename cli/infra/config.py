@@ -46,6 +46,7 @@ __all__ = [
     'PLAYBOOKS_DIR',
     'PREK_SHIM_MARKER',
     'PROFILES_DIR',
+    'PRUNE_MERGED_SCRIPT',
     'RENDER_DIR',
     'RENDER_SCRIPT',
     'REQUIRED_TOOLS',
@@ -226,6 +227,9 @@ INVENTORY_REPO_URL:         str  = os.getenv(INVENTORY_REPO_URL_ENVVAR, INVENTOR
 #       claude/
 #         .claude/                  CLAUDE_STOW_DIR
 #         .config/
+#       ghtools/
+#         .local/bin/
+#           git-prune-merged        PRUNE_MERGED_SCRIPT
 #     tests/                        TESTS_DIR
 #       bootstrap/                  BOOTSTRAP_TESTS_DIR
 #       integration/                INTEGRATION_TESTS_DIR
@@ -278,6 +282,7 @@ INSTALLER_SCRIPTS: dict[InstallableTool, Path] = {
 
 STOW_DIR:               Path = DOTFILES_DIR / 'stow'
 CLAUDE_STOW_DIR:        Path = STOW_DIR / 'claude' / '.claude'
+PRUNE_MERGED_SCRIPT:    Path = STOW_DIR / 'ghtools' / '.local' / 'bin' / 'git-prune-merged'
 
 TESTS_DIR:              Path = DOTFILES_DIR / 'tests'
 INTEGRATION_TESTS_DIR:  Path = TESTS_DIR / 'integration'

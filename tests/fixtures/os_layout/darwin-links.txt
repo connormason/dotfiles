@@ -105,6 +105,7 @@
 .hammerspoon/init.lua
 .ipython/profile_default/startup/00-rich.py
 .local/bin/gh-labels
+.local/bin/git-prune-merged
 .profile
 .ssh/config
 .ssh/config.d/personal

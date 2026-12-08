@@ -1,0 +1,665 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""
+Delete local branches whose pull request has already merged, whatever branch it merged into.
+
+Git runs any ``git-<name>`` executable on PATH as ``git <name>``, so this is available as ``git prune-merged`` in every
+repository. It lists what it would delete and changes nothing unless ``--delete`` is given.
+
+Examples:
+    git prune-merged                  # dry run: list merged, kept, and skipped branches
+    git prune-merged --delete         # delete the merged branches after a confirmation prompt
+    git prune-merged -d -y -p         # delete without prompting, after "git fetch --prune"
+
+A branch is deleted only when its pull request merged and its tip is the merged commit or one of its ancestors, so
+squash-merged branches are found and unmerged local commits are kept. Requires the GitHub CLI (``gh``), authenticated
+for the repository's host; without it, git history decides (which cannot see squash merges).
+"""
+from __future__ import annotations
+
+import argparse
+import enum
+import fnmatch
+import functools
+import json
+import os
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Final
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import TextIO
+
+# ==================================================================================================
+# Constants and errors
+# ==================================================================================================
+
+# Exit codes
+EXIT_SUCCESS:        Final[int] = 0
+EXIT_COMMAND_FAILED: Final[int] = 1
+EXIT_SETUP_ERROR:    Final[int] = 2
+EXIT_USER_CANCELLED: Final[int] = 3
+
+# `gh` query ThreadPoolExecutor worker count
+GH_QUERY_WORKERS: Final[int] = 8
+
+# Long-lived branches that are never deleted, whatever their pull request history says
+PROTECTED_BRANCH_PATTERNS: Final[tuple[str, ...]] = (
+    'main',
+    'master',
+    'develop',
+    'dev',
+    'dev-*',
+    'release/*',
+    'backup/*',
+)
+
+
+class PruneError(RuntimeError):
+    """
+    Raised for any user-facing failure that stops the run: not in a git repository, or a failed ``git fetch``.
+    """
+    pass
+
+
+class BranchAction(enum.Enum):
+    """
+    What pruning does with a branch.
+    """
+    DELETE = 'delete'       # its pull request merged and every local commit is part of it
+    KEEP   = 'keep'         # not provably merged: no merged pull request, or local work the pull request lacks
+    SKIP   = 'skip'         # protected: checked out, or a long-lived branch
+
+
+# ==================================================================================================
+# Text styling/formatting
+#
+# Reduced copy of run.py's style()/printf(): same names and semantics, limited to the options used here.
+# ==================================================================================================
+
+NO_COLOR = bool(os.environ.get('NO_COLOR'))
+
+ANSI_COLOR: dict[str, int] = {
+    'yellow':        33,
+    'bright_red':    91,
+    'bright_green':  92,
+    'bright_yellow': 93,
+    'bright_cyan':   96,
+    'bright_white':  97,
+}
+ANSI_RESET_ALL = '\033[0m'
+
+
+def style(text: object = '', *, fg: str | None = None, bold: bool | None = None, dim: bool | None = None) -> str:
+    """
+    Style text with ANSI escape codes. Returns the text unstyled when ``NO_COLOR`` is set.
+
+    :param text: the value to style
+    :param fg: foreground color name from ``ANSI_COLOR``
+    :param bold: enable or disable bold mode
+    :param dim: enable or disable dim mode
+    :return: styled text, ending with a reset code
+    """
+    if NO_COLOR:
+        return str(text)
+
+    bits: list[str] = []
+    if fg is not None:
+        bits.append(f'\033[{ANSI_COLOR[fg]}m')
+    if bold is not None:
+        bits.append(f'\033[{1 if bold else 22}m')
+    if dim is not None:
+        bits.append(f'\033[{2 if dim else 22}m')
+
+    bits.append(str(text))
+    bits.append(ANSI_RESET_ALL)
+    return ''.join(bits)
+
+
+def printf(text: object = '', *, indent: int = 0, file: TextIO | None = None) -> None:
+    """
+    Print text, optionally indented, to stdout or the given stream.
+
+    :param text: the value to print
+    :param indent: number of leading spaces
+    :param file: destination stream; defaults to the current ``sys.stdout``
+    """
+    print(f'{" " * indent}{text}', file=file or sys.stdout)
+
+
+def folduser(path: str | Path) -> str:
+    """
+    Replace the home directory prefix of a path with ``~`` for display.
+
+    :param path: path to display
+    :return: the folded path, or the path unchanged when it is outside the home directory
+    """
+    try:
+        return f'~/{Path(path).relative_to(Path.home())}'
+    except ValueError:
+        return str(path)
+
+
+# ==================================================================================================
+# Branch model
+# ==================================================================================================
+
+
+@dataclass(frozen=True)
+class LocalBranch:
+    """
+    A local branch and where it is checked out.
+    """
+    name:     str
+    tip:      str
+    worktree: Path | None = None
+
+
+@dataclass(frozen=True)
+class MergedPR:
+    """
+    A merged pull request opened from a branch of this repository.
+    """
+    number:    int
+    base:      str
+    head_oid:  str
+    merged_at: str = ''
+
+
+@dataclass(frozen=True)
+class BranchVerdict:
+    """
+    The pruning decision for one branch and the reason behind it.
+    """
+    branch: LocalBranch
+    action: BranchAction
+    reason: str
+    pr:     MergedPR | None = None
+
+
+# ==================================================================================================
+# Git and gh queries
+# ==================================================================================================
+
+
+def run(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """
+    Run a command in the current directory, capturing its output.
+
+    :param cmd: command and arguments
+    :raises OSError: if the executable cannot be run (e.g. ``gh`` is not installed)
+    :return: completed process (never raises on a non-zero exit)
+    """
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    """
+    Run a git command in the current directory, capturing its output.
+
+    :param args: git subcommand and arguments
+    :return: completed process (never raises on a non-zero exit)
+    """
+    return run(['git', *args])
+
+
+def require_repository() -> None:
+    """
+    Check that the current directory is inside a git work tree.
+
+    :raises PruneError: if git is missing or the directory is not inside a repository
+    """
+    try:
+        result = git('rev-parse', '--is-inside-work-tree')
+    except OSError as e:
+        raise PruneError('git is not installed') from e
+    else:
+        if result.returncode != 0:
+            raise PruneError('not inside a git repository')
+
+
+def list_local_branches() -> list[LocalBranch]:
+    """
+    List every local branch with its tip commit and the worktree (if any) that has it checked out.
+
+    :return: branches sorted by name
+    """
+    worktrees: dict[str, Path] = {}
+
+    path: Path | None = None
+    for line in git('worktree', 'list', '--porcelain').stdout.splitlines():
+        if line.startswith('worktree '):
+            path = Path(line.removeprefix('worktree '))
+        elif line.startswith('branch refs/heads/') and path is not None:
+            worktrees[line.removeprefix('branch refs/heads/')] = path
+
+    branches: list[LocalBranch] = []
+    for line in git('for-each-ref', '--format=%(refname:short)\t%(objectname)', 'refs/heads').stdout.splitlines():
+        name, _, tip = line.partition('\t')
+        branches.append(LocalBranch(name=name, tip=tip, worktree=worktrees.get(name)))
+
+    return sorted(branches, key=lambda branch: branch.name)
+
+
+def default_branch() -> str:
+    """
+    Resolve the repository's default branch from ``origin/HEAD``.
+
+    :return: remote-tracking ref such as ``origin/main``, or ``main`` when ``origin/HEAD`` is not set
+    """
+    result = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD')
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else 'main'
+
+
+def fetch_merged_prs(branch: str) -> list[MergedPR] | None:
+    """
+    Query GitHub for the merged pull requests opened from ``branch`` (cross-repository forks excluded).
+
+    :param branch: head branch name
+    :return: merged pull requests, newest first; None when ``gh`` is missing or the query failed
+    """
+    try:
+        result = run([
+            'gh', 'pr', 'list',
+            '--state', 'merged',
+            '--head',  branch,
+            '--limit', '30',
+            '--json',  'number,baseRefName,headRefOid,mergedAt,isCrossRepository',
+        ])
+    except OSError:
+        return None
+    else:
+        if result.returncode != 0:
+            return None
+
+    try:
+        records = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    else:
+        prs: list[MergedPR] = [
+            MergedPR(
+                number=record['number'],
+                base=record['baseRefName'],
+                head_oid=record['headRefOid'],
+                merged_at=record.get('mergedAt') or '',
+            )
+            for record in records
+            if not record.get('isCrossRepository')
+        ]
+        return sorted(prs, key=lambda pr: pr.merged_at, reverse=True)
+
+
+def has_commit(oid: str) -> bool:
+    """
+    Check whether a commit exists in the local object database.
+    """
+    return git('cat-file', '-e', f'{oid}^{{commit}}').returncode == 0
+
+
+def ensure_pr_head(pr: MergedPR) -> bool:
+    """
+    Make sure a merged pull request's head commit is in the local object database, fetching ``refs/pull/N/head`` from
+    ``origin`` if it is missing (this stores objects only; no branch or remote-tracking ref changes).
+
+    :param pr: merged pull request
+    :return: whether the head commit is available locally
+    """
+    if has_commit(pr.head_oid):
+        return True
+
+    git('fetch', '--quiet', 'origin', f'refs/pull/{pr.number}/head')
+    return has_commit(pr.head_oid)
+
+
+def is_ancestor(ancestor: str, descendant: str) -> bool:
+    """
+    Check whether ``ancestor`` is reachable from ``descendant`` (a commit is its own ancestor).
+    """
+    return git('merge-base', '--is-ancestor', ancestor, descendant).returncode == 0
+
+
+# ==================================================================================================
+# Classification
+# ==================================================================================================
+
+
+def protected_reason(branch: LocalBranch, default: str) -> str | None:
+    """
+    Explain why a branch must never be pruned.
+
+    :param branch: branch to check
+    :param default: default branch ref as returned by :func:`default_branch`
+    :return: the reason, or None when the branch may be considered for pruning
+    """
+    if branch.worktree is not None:
+        return f'checked out at {folduser(branch.worktree)}'
+    if branch.name == default.removeprefix('origin/'):
+        return 'default branch'
+    if any(fnmatch.fnmatchcase(branch.name, pattern) for pattern in PROTECTED_BRANCH_PATTERNS):
+        return 'protected branch name'
+    return None
+
+
+def classify_with_prs(branch: LocalBranch, prs: list[MergedPR] | None) -> BranchVerdict:
+    """
+    Decide a branch's fate from its merged pull requests: it is deleted only when its tip is the commit that merged,
+    or an ancestor of it, so no local work is lost.
+
+    :param branch: the branch to classify
+    :param prs: merged pull requests opened from the branch (newest first), or None when the query failed
+    :return: the verdict
+    """
+    if prs is None:
+        return BranchVerdict(branch, BranchAction.KEEP, 'could not query GitHub for its pull request')
+    if not prs:
+        return BranchVerdict(branch, BranchAction.KEEP, 'no merged pull request')
+
+    for pr in prs:
+        if (branch.tip == pr.head_oid) or (ensure_pr_head(pr) and is_ancestor(branch.tip, pr.head_oid)):
+            return BranchVerdict(branch, BranchAction.DELETE, f'PR #{pr.number} merged into {pr.base}', pr)
+
+    newest = prs[0]
+    if not has_commit(newest.head_oid):
+        return BranchVerdict(
+            branch,
+            BranchAction.KEEP,
+            f'PR #{newest.number} head {newest.head_oid[:7]} could not be fetched from origin',
+            newest,
+        )
+
+    ahead = git('rev-list', '--count', f'{newest.head_oid}..{branch.tip}').stdout.strip() or '?'
+    return BranchVerdict(
+        branch,
+        BranchAction.KEEP,
+        f'{ahead} local commit(s) not in PR #{newest.number}, which merged into {newest.base}',
+        newest,
+    )
+
+
+def classify_by_git(branch: LocalBranch, target: str) -> BranchVerdict:
+    """
+    Decide a branch's fate from git history alone (the fallback when GitHub is unreachable). Squash-merged branches
+    are invisible to this check and stay.
+
+    :param branch: the branch to classify
+    :param target: ref the branch is expected to be merged into
+    :return: the verdict
+    """
+    target_tip = git('rev-parse', '--verify', '--quiet', target).stdout.strip()
+    if not target_tip:
+        return BranchVerdict(branch, BranchAction.KEEP, f'target {target} not found')
+    if branch.tip == target_tip:
+        return BranchVerdict(branch, BranchAction.KEEP, f'no commits beyond {target}')
+    if is_ancestor(branch.tip, target_tip):
+        return BranchVerdict(branch, BranchAction.DELETE, f'merged into {target} (git history)')
+    return BranchVerdict(branch, BranchAction.KEEP, f'not merged into {target} (git history)')
+
+
+def find_prunable_branches() -> tuple[list[BranchVerdict], bool]:
+    """
+    Classify every local branch.
+
+    Merge status comes from GitHub pull requests; if ``gh`` is missing or every query fails, git history is used
+    instead. A branch that is the target of another branch's merged pull request is protected as well.
+
+    :return: a verdict per branch (sorted by name), and whether the git-history fallback was used
+    """
+    branches = list_local_branches()
+    default  = default_branch()
+
+    verdicts:   dict[str, BranchVerdict] = {}
+    candidates: list[LocalBranch]        = []
+    for branch in branches:
+        reason = protected_reason(branch, default)
+        if reason:
+            verdicts[branch.name] = BranchVerdict(branch, BranchAction.SKIP, reason)
+        else:
+            candidates.append(branch)
+
+    results: list[list[MergedPR] | None] = []
+    if candidates and shutil.which('gh'):
+        with ThreadPoolExecutor(max_workers=GH_QUERY_WORKERS) as executor:
+            results = list(executor.map(lambda branch: fetch_merged_prs(branch.name), candidates))
+
+    used_fallback = bool(candidates) and all(result is None for result in results)
+    for index, branch in enumerate(candidates):
+        verdicts[branch.name] = (
+            classify_by_git(branch, default)
+            if used_fallback else
+            classify_with_prs(branch, results[index])
+        )
+
+    targets = {verdict.pr.base for verdict in verdicts.values() if verdict.pr is not None}
+    for name, verdict in verdicts.items():
+        if (verdict.action is BranchAction.DELETE) and (name in targets):
+            verdicts[name] = BranchVerdict(verdict.branch, BranchAction.SKIP, 'target of other merged pull requests')
+
+    return [verdicts[branch.name] for branch in branches], used_fallback
+
+
+# ==================================================================================================
+# Deletion and prompting
+# ==================================================================================================
+
+
+def delete_branch(branch: LocalBranch) -> str | None:
+    """
+    Force-delete a local branch (safe: the caller has verified its tip is part of a merged pull request).
+
+    :param branch: branch to delete
+    :return: None on success, otherwise git's error message
+    """
+    result = git('branch', '-D', branch.name)
+    if result.returncode == 0:
+        return None
+    return (result.stderr or result.stdout).strip() or f'git branch -D exited {result.returncode}'
+
+
+def confirm(prompt_text: str, *, default: bool = False) -> bool:
+    """
+    Prompt the user for y/n confirmation.
+
+    :param prompt_text: the question to display
+    :param default: the answer used when the user presses Enter without typing
+    :return: True if the user confirmed; False if they declined or stdin is closed (EOF)
+    """
+    suffix = '[Y/n]' if default else '[y/N]'
+    try:
+        answer = input(f'{prompt_text} {suffix}: ').strip().lower()
+    except EOFError:
+        printf()
+        return False
+    else:
+        if not answer:
+            return default
+        return answer in ('y', 'yes')
+
+
+# ==================================================================================================
+# Command line
+# ==================================================================================================
+
+
+class Args(argparse.Namespace):
+    """
+    Typed namespace for the parsed command line.
+    """
+    delete:       bool      # --delete
+    yes:          bool      # --yes
+    prune_remote: bool      # --prune-remote
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command line parser.
+
+    :return: the argument parser
+    """
+    formatter = functools.partial(argparse.RawTextHelpFormatter, max_help_position=50)
+    parser = argparse.ArgumentParser(
+        prog='git prune-merged',
+        description='Delete local branches whose pull request has already merged (dry run unless --delete is given).',
+        epilog=(
+            'Checked-out branches, the default branch, and long-lived names (main, dev-*, release/*, backup/*) are\n'
+            'skipped, as is any branch that other merged pull requests targeted.'
+        ),
+        formatter_class=formatter,
+        add_help=False,
+    )
+
+    def add_prune_opts() -> None:
+        prune_opts = parser.add_argument_group('Prune options')
+        prune_opts.add_argument(
+            '-d',
+            '--delete',
+            action='store_true',
+            help='Delete the merged branches (default: only list what would be deleted)',
+        )
+        prune_opts.add_argument(
+            '-y',
+            '--yes',
+            action='store_true',
+            help='Skip the confirmation prompt when deleting',
+        )
+        prune_opts.add_argument(
+            '-p',
+            '--prune-remote',
+            action='store_true',
+            help='Run "git fetch --prune" first to drop stale remote-tracking branches',
+        )
+    add_prune_opts()
+
+    def add_other_opts() -> None:
+        other_opts = parser.add_argument_group('Other options')
+        other_opts.add_argument(
+            '-h',
+            '--help',
+            action='help',
+            default=argparse.SUPPRESS,
+            help='Show this help message and exit',
+        )
+    add_other_opts()
+
+    return parser
+
+
+def print_group(title: str, emoji: str, fg: str, verdicts: list[BranchVerdict]) -> None:
+    """
+    Print one action group: a heading and a line per branch with its reason.
+
+    :param title: group heading
+    :param emoji: heading emoji
+    :param fg: heading color
+    :param verdicts: the group's verdicts (nothing is printed when empty)
+    """
+    if not verdicts:
+        return
+
+    printf()
+    printf(f'{emoji} {style(f"{title} ({len(verdicts)})", fg=fg, bold=True)}')
+
+    width = max(len(verdict.branch.name) for verdict in verdicts)
+    for verdict in verdicts:
+        name = style(verdict.branch.name.ljust(width), fg='bright_white')
+        printf(f'{name}  {style(verdict.reason, dim=True)}', indent=3)
+
+
+def prune(args: Args) -> int:
+    """
+    List the merged branches and, when asked, delete them.
+
+    :param args: parsed arguments
+    :raises PruneError: if the current directory is not a repository or ``git fetch --prune`` fails
+    :return: process exit code
+    """
+    require_repository()
+
+    if args.prune_remote:
+        printf(f'🧹 {style("Pruning stale remote-tracking branches...", fg="bright_cyan")}')
+        if subprocess.run(['git', 'fetch', '--prune'], check=False).returncode != 0:
+            raise PruneError('git fetch --prune failed')
+
+    printf(f'🔎 {style("Checking local branches against merged pull requests...", fg="bright_cyan")}')
+    verdicts, used_fallback = find_prunable_branches()
+    if used_fallback:
+        printf(
+            style(
+                '🟡 GitHub is unreachable: using git history only, which cannot see squash-merged branches',
+                fg='bright_yellow',
+            ),
+            indent=3,
+        )
+
+    by_action = {action: [v for v in verdicts if v.action is action] for action in BranchAction}
+    deletable = by_action[BranchAction.DELETE]
+
+    print_group('Merged, safe to delete',     '🗑 ', 'bright_green',  deletable)
+    print_group('Kept (not provably merged)', '🟡',  'bright_yellow', by_action[BranchAction.KEEP])
+    print_group('Skipped (protected)',        '⏩',  'bright_white',  by_action[BranchAction.SKIP])
+    printf()
+
+    if not deletable:
+        printf(style('✅ No merged branches to delete', fg='bright_green'))
+        return EXIT_SUCCESS
+
+    if not args.delete:
+        printf(
+            style(
+                f'Run with {style("--delete", fg="yellow")} to delete the {len(deletable)} merged branch(es)',
+                dim=True,
+            )
+        )
+        return EXIT_SUCCESS
+
+    noun = 'branch' if len(deletable) == 1 else 'branches'
+    if not (args.yes or confirm(f'Delete {len(deletable)} local {noun}?')):
+        printf(style('⚠️  Cancelled, no branches deleted', fg='yellow'))
+        return EXIT_USER_CANCELLED
+
+    failures = 0
+    for verdict in deletable:
+        error = delete_branch(verdict.branch)
+        if error is None:
+            printf(
+                f'✅ {style("Deleted", fg="bright_green")} {style(verdict.branch.name, fg="bright_white")} '
+                f'{style(f"(was {verdict.branch.tip[:7]})", dim=True)}',
+            )
+        else:
+            failures += 1
+            printf(style(f'❌ Could not delete {verdict.branch.name}: {error}', fg='bright_red'))
+
+    if failures:
+        return EXIT_COMMAND_FAILED
+
+    printf(style('Restore a deleted branch with: git branch <name> <sha>', dim=True))
+    return EXIT_SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Entry point.
+
+    :param argv: arguments after the program name; defaults to ``sys.argv[1:]``
+    :return: process exit code (``0`` on success, ``1`` if a deletion failed, ``2`` outside a repository or when
+             ``git fetch --prune`` fails, ``3`` if the prompt was declined)
+    """
+    args = build_parser().parse_args(argv, namespace=Args())
+    try:
+        return prune(args)
+    except PruneError as e:
+        printf(f'❌ {style("Error:", fg="bright_red", bold=True)} {style(e, fg="bright_red")}', file=sys.stderr)
+        return EXIT_SETUP_ERROR
+
+
+if __name__ == '__main__':
+    sys.exit(main())
