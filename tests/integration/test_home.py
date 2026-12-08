@@ -1417,12 +1417,16 @@ class TestSsh:
         assert info.st_uid == os.getuid()
         assert stat.S_IMODE(info.st_mode) & 0o022 == 0
 
-    def test_base_host_has_no_address_or_user(self, home: Home) -> None:
+    def test_base_host_is_mdns_qualified_with_no_address_or_user(self, home: Home) -> None:
         """
-        Test that the base NAS entry names a MagicDNS host only: no IP address and no login name
+        Test that the base NAS entry names an mDNS host only: no IP address, no login name, and never a bare name
+
+        A bare `nas` resolves through corporate DNS search domains to an unrelated host, so the name stays qualified.
         """
         text = (home.path / '.ssh' / 'config.d' / 'personal').read_text(encoding='utf-8')
-        assert text.splitlines()[:2] == ['Host nas', '    HostName nas']
+        assert text.splitlines()[0] == 'Host nas'
+        assert re.search(r'^\s*HostName\s+nas\.local\s*$', text, re.MULTILINE)
+        assert re.search(r'^\s*ConnectTimeout\s+\d+\s*$', text, re.MULTILINE)
         assert re.search(r'^\s*User\s', text, re.MULTILINE) is None
         assert re.search(r'\d+\.\d+\.\d+\.\d+', text)       is None
 
@@ -1445,7 +1449,7 @@ class TestSsh:
         copy   = tmp_path / 'ssh_config'
 
         copy.write_text(config.replace('~/.ssh/config.d', str(home.path / '.ssh' / 'config.d')), encoding='utf-8')
-        for host, expected in (('nas', 'nas'), ('fixture-host', 'fixture.example.com')):
+        for host, expected in (('nas', 'nas.local'), ('fixture-host', 'fixture.example.com')):
             result = home.run('ssh', '-G', '-F', str(copy), host)
             assert result.returncode == 0, result.stderr
             assert f'hostname {expected}' in result.stdout.splitlines()
