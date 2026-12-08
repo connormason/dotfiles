@@ -293,6 +293,7 @@ python3 run.py diagnose
 # List local branches whose pull request already merged; --delete removes them
 python3 run.py prune-branches
 python3 run.py prune-branches --delete
+
 # Generate Makefile from run.py commands
 python3 run.py makefile
 

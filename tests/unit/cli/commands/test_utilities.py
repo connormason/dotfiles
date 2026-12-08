@@ -27,6 +27,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
 def _verdict(name: str, action: BranchAction, reason: str = 'because') -> BranchVerdict:
     """
     Build a verdict for a branch with a fixed tip
@@ -39,6 +44,11 @@ def _parse(*argv: str) -> argparse.Namespace:
     Parse a run.py command line into the typed root namespace
     """
     return build_parser().parse_args(list(argv), namespace=Args())
+
+
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
 
 
 @pytest.fixture
@@ -72,6 +82,11 @@ def prune(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
         return deleted
 
     return run
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestPruneBranchesArguments:

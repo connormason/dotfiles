@@ -33,6 +33,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
+
+
 @pytest.fixture
 def registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Command]:
     """
@@ -42,6 +47,11 @@ def registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Command]:
     monkeypatch.setattr(command_module, 'REGISTERED_COMMANDS', isolated)
     monkeypatch.setattr(main_module,    'REGISTERED_COMMANDS', isolated)
     return isolated
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
 
 
 def _make_command(cls_name: str, *, register: bool = True, **attrs: object) -> type[Command]:
@@ -63,6 +73,11 @@ def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentP
     """
     action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     return dict(action.choices)
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestCommandRegistration:
@@ -135,7 +150,7 @@ class TestCommandRegistration:
             'test', 'test-full', 'test-unit', 'test-integration', 'test-cov', 'test-analyze',
             'docs-audit',
             'lock', 'lock-check', 'lock-upgrade', 'lock-sync',
-            'makefile', 'diagnose', 'prune-branches', 'config', 'medialink',
+            'prune-branches', 'diagnose', 'makefile', 'config', 'medialink',
         ]
 
 

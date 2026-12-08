@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import pytest
 
@@ -67,6 +68,11 @@ def git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitRunner:
     return run
 
 
+# ==================================================================================================
+# Helpers + mock constructors
+# ==================================================================================================
+
+
 def _commit(git: GitRunner, message: str) -> str:
     """
     Add an empty commit to the checked-out branch and return its sha
@@ -90,7 +96,7 @@ def _pr(number: int, head_oid: str, base: str = 'main', merged_at: str = '2026-0
 
 
 # ==================================================================================================
-# gh and git queries
+# Unit tests: gh and git queries
 # ==================================================================================================
 
 
@@ -116,20 +122,35 @@ class TestFetchMergedPRs:
         """
         Test that PRs are parsed, ordered newest first, and fork PRs sharing the branch name are ignored
         """
-        records = [
-            {'number': 1, 'baseRefName': 'main',      'headRefOid': 'a' * 40, 'mergedAt': '2026-01-01T00:00:00Z',
-             'isCrossRepository': False},
-            {'number': 2, 'baseRefName': 'dev-patch', 'headRefOid': 'b' * 40, 'mergedAt': '2026-02-01T00:00:00Z',
-             'isCrossRepository': False},
-            {'number': 3, 'baseRefName': 'main',      'headRefOid': 'c' * 40, 'mergedAt': '2026-03-01T00:00:00Z',
-             'isCrossRepository': True},
+        records: list[dict[str, Any]] = [
+            {
+                'number':           1,
+                'baseRefName':      'main',
+                'headRefOid':       'a' * 40,
+                'mergedAt':         '2026-01-01T00:00:00Z',
+                'isCrossRepository': False,
+            },
+            {
+                'number':           2,
+                'baseRefName':      'dev-patch',
+                'headRefOid':       'b' * 40,
+                'mergedAt':         '2026-02-01T00:00:00Z',
+                'isCrossRepository': False,
+            },
+            {
+                'number':           3,
+                'baseRefName':      'main',
+                'headRefOid':       'c' * 40,
+                'mergedAt':         '2026-03-01T00:00:00Z',
+                'isCrossRepository': True,
+            },
         ]
         calls = self._gh_returning(monkeypatch, json.dumps(records))
 
         prs = fetch_merged_prs('feature')
-
         assert prs is not None
         assert [pr.number for pr in prs] == [2, 1]
+
         assert prs[0].base == 'dev-patch'
         assert calls[0][:3] == ['gh', 'pr', 'list']
         assert calls[0][calls[0].index('--head') + 1] == 'feature'
@@ -206,7 +227,7 @@ class TestListLocalBranches:
 
 
 # ==================================================================================================
-# Classification
+# Unit tests: classification
 # ==================================================================================================
 
 
@@ -217,16 +238,16 @@ class TestProtectedReason:
     @pytest.mark.parametrize(
         ('name', 'default', 'protected'),
         [
-            ('main',               'origin/main',  True),
-            ('trunk',              'origin/trunk', True),
-            ('master',             'origin/main',  True),
-            ('dev-patch',          'origin/main',  True),
-            ('dev-minor',          'origin/main',  True),
-            ('release/1.2',        'origin/main',  True),
-            ('backup/old-branch',  'origin/main',  True),
-            ('feature',            'origin/main',  False),
-            ('worktree-foo',       'origin/main',  False),
-            ('develop-ment',       'origin/main',  False),
+            ('main',              'origin/main',  True),
+            ('trunk',             'origin/trunk', True),
+            ('master',            'origin/main',  True),
+            ('dev-patch',         'origin/main',  True),
+            ('dev-minor',         'origin/main',  True),
+            ('release/1.2',       'origin/main',  True),
+            ('backup/old-branch', 'origin/main',  True),
+            ('feature',           'origin/main',  False),
+            ('worktree-foo',      'origin/main',  False),
+            ('develop-ment',      'origin/main',  False),
         ],
     )
     def test_protected_names(self, name: str, default: str, protected: bool) -> None:
@@ -317,12 +338,21 @@ class TestClassifyWithPRs:
             check=True,
             capture_output=True,
         )
+
         merged_head = subprocess.run(
-            ['git', 'rev-parse', 'HEAD'], cwd=clone, check=True, capture_output=True, text=True,
+            ['git', 'rev-parse', 'HEAD'],
+            cwd=clone,
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout.strip()
         subprocess.run(
-            ['git', 'push', '--quiet', 'origin', 'HEAD:refs/pull/7/head'], cwd=clone, check=True, capture_output=True,
+            ['git', 'push', '--quiet', 'origin', 'HEAD:refs/pull/7/head'],
+            cwd=clone,
+            check=True,
+            capture_output=True,
         )
+
         absent = subprocess.run(['git', 'cat-file', '-e', merged_head], cwd=tmp_path / 'repo', check=False)
         assert absent.returncode != 0
 
@@ -415,7 +445,7 @@ class TestClassifyByGit:
 
 
 # ==================================================================================================
-# Whole-repository classification and deletion
+# Unit tests: whole-repository classification and deletion
 # ==================================================================================================
 
 
@@ -434,7 +464,7 @@ class TestFindPrunableBranches:
         Patch the gh lookup to answer from ``prs`` (branches absent from the mapping have no merged PRs)
         """
         monkeypatch.setattr(branches_module, 'fetch_merged_prs', lambda name: prs.get(name, []))
-        monkeypatch.setattr(shutil, 'which', lambda _name: '/usr/bin/gh' if installed else None)
+        monkeypatch.setattr(shutil,          'which',            lambda _name: '/usr/bin/gh' if installed else None)
 
     def test_classifies_every_branch(self, git: GitRunner, monkeypatch: pytest.MonkeyPatch) -> None:
         """
@@ -471,6 +501,7 @@ class TestFindPrunableBranches:
         git('checkout', '--quiet', '-b', 'feature')
         feature_tip = _commit(git, 'feature work')
         git('checkout', '--quiet', 'main')
+
         self._stub_gh(monkeypatch, {
             'staging': [_pr(1, staging_tip)],
             'feature': [_pr(2, feature_tip, base='staging')],
@@ -508,7 +539,7 @@ class TestFindPrunableBranches:
 
         assert used_fallback
         assert actions['merged'] is BranchAction.DELETE
-        assert actions['ahead'] is BranchAction.KEEP
+        assert actions['ahead']  is BranchAction.KEEP
 
     def test_partial_gh_failure_keeps_only_the_failed_branch(
         self,
@@ -528,7 +559,7 @@ class TestFindPrunableBranches:
         actions = {verdict.branch.name: verdict.action for verdict in verdicts}
 
         assert not used_fallback
-        assert actions['good'] is BranchAction.DELETE
+        assert actions['good']  is BranchAction.DELETE
         assert actions['flaky'] is BranchAction.KEEP
 
 

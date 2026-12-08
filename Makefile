@@ -3,7 +3,7 @@
 #
 # Auto-generated via `run.py makefile`
 #
-.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy ha-pull ha-push stow render markedit-push markedit-pull track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync makefile diagnose prune-branches config
+.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy ha-pull ha-push stow render markedit-push markedit-pull track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync prune-branches diagnose makefile config
 
 BRIGHT_GREEN := \033[0;92m
 BRIGHT_WHITE := \033[0;97m
@@ -71,9 +71,9 @@ help: ## Show this help message
 	@echo "  $(YELLOW)lock-sync           $(NC) Re-sync dependencies, exported requirements, and hook versions from the committed uv.lock"
 	@echo ""
 	@echo "$(BRIGHT_WHITE)Utilities:$(NC)"
-	@echo "  $(YELLOW)makefile            $(NC) Generate Makefile from project management script commands (run.py)"
-	@echo "  $(YELLOW)diagnose            $(NC) Gather and output local Python environment information to help triage installation/configuration issues"
 	@echo "  $(YELLOW)prune-branches      $(NC) Delete local branches whose pull request has already merged (dry run unless --delete is given)"
+	@echo "  $(YELLOW)diagnose            $(NC) Gather and output local Python environment information to help triage installation/configuration issues"
+	@echo "  $(YELLOW)makefile            $(NC) Generate Makefile from project management script commands (run.py)"
 	@echo "  $(YELLOW)config              $(NC) Open a tool's config file in $VISUAL / $EDITOR"
 	@echo ""
 
@@ -204,14 +204,14 @@ lock-sync: ## Re-sync dependencies, exported requirements, and hook versions fro
 	@python3 run.py lock-sync
 
 # Utilities
-makefile: ## Generate Makefile from project management script commands (run.py)
-	@python3 run.py makefile
+prune-branches: ## Delete local branches whose pull request has already merged (dry run unless --delete is given)
+	@python3 run.py prune-branches
 
 diagnose: ## Gather and output local Python environment information to help triage installation/configuration issues
 	@python3 run.py diagnose
 
-prune-branches: ## Delete local branches whose pull request has already merged (dry run unless --delete is given)
-	@python3 run.py prune-branches
+makefile: ## Generate Makefile from project management script commands (run.py)
+	@python3 run.py makefile
 
 config: ## Open a tool's config file in $VISUAL / $EDITOR
 	@python3 run.py config

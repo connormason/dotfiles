@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Final
 
 from cli.utils.shell import capture_command
 
@@ -39,10 +40,10 @@ __all__ = [
 # Constants and types
 # ==================================================================================================
 
-GH_QUERY_WORKERS = 8
+GH_QUERY_WORKERS: Final[int] = 8
 
 # Long-lived branches that are never deleted, whatever their pull request history says
-PROTECTED_BRANCH_PATTERNS: tuple[str, ...] = (
+PROTECTED_BRANCH_PATTERNS: Final[tuple[str, ...]] = (
     'main',
     'master',
     'develop',
@@ -116,6 +117,7 @@ def list_local_branches() -> list[LocalBranch]:
     :return: branches sorted by name
     """
     worktrees: dict[str, Path] = {}
+
     path: Path | None = None
     for line in _git('worktree', 'list', '--porcelain').stdout.splitlines():
         if line.startswith('worktree '):
@@ -127,6 +129,7 @@ def list_local_branches() -> list[LocalBranch]:
     for line in _git('for-each-ref', '--format=%(refname:short)\t%(objectname)', 'refs/heads').stdout.splitlines():
         name, _, tip = line.partition('\t')
         branches.append(LocalBranch(name=name, tip=tip, worktree=worktrees.get(name)))
+
     return sorted(branches, key=lambda branch: branch.name)
 
 
@@ -151,14 +154,15 @@ def fetch_merged_prs(branch: str) -> list[MergedPR] | None:
         result = capture_command([
             'gh', 'pr', 'list',
             '--state', 'merged',
-            '--head', branch,
+            '--head',  branch,
             '--limit', '30',
-            '--json', 'number,baseRefName,headRefOid,mergedAt,isCrossRepository',
+            '--json',  'number,baseRefName,headRefOid,mergedAt,isCrossRepository',
         ])
     except OSError:
         return None
-    if result.returncode != 0:
-        return None
+    else:
+        if result.returncode != 0:
+            return None
 
     try:
         records = json.loads(result.stdout)
@@ -195,6 +199,7 @@ def _ensure_pr_head(pr: MergedPR) -> bool:
     """
     if _has_commit(pr.head_oid):
         return True
+
     _git('fetch', '--quiet', 'origin', f'refs/pull/{pr.number}/head')
     return _has_commit(pr.head_oid)
 
@@ -243,7 +248,7 @@ def classify_with_prs(branch: LocalBranch, prs: list[MergedPR] | None) -> Branch
         return BranchVerdict(branch, BranchAction.KEEP, 'no merged pull request')
 
     for pr in prs:
-        if branch.tip == pr.head_oid or (_ensure_pr_head(pr) and _is_ancestor(branch.tip, pr.head_oid)):
+        if (branch.tip == pr.head_oid) or (_ensure_pr_head(pr) and _is_ancestor(branch.tip, pr.head_oid)):
             return BranchVerdict(branch, BranchAction.DELETE, f'PR #{pr.number} merged into {pr.base}', pr)
 
     newest = prs[0]
@@ -312,12 +317,14 @@ def find_prunable_branches() -> tuple[list[BranchVerdict], bool]:
     used_fallback = bool(candidates) and all(result is None for result in results)
     for index, branch in enumerate(candidates):
         verdicts[branch.name] = (
-            classify_by_git(branch, default) if used_fallback else classify_with_prs(branch, results[index])
+            classify_by_git(branch, default)
+            if used_fallback else
+            classify_with_prs(branch, results[index])
         )
 
     targets = {verdict.pr.base for verdict in verdicts.values() if verdict.pr is not None}
     for name, verdict in verdicts.items():
-        if verdict.action is BranchAction.DELETE and name in targets:
+        if (verdict.action is BranchAction.DELETE) and (name in targets):
             verdicts[name] = BranchVerdict(verdict.branch, BranchAction.SKIP, 'target of other merged pull requests')
 
     return [verdicts[branch.name] for branch in branches], used_fallback
