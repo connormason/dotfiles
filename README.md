@@ -636,6 +636,11 @@ Configured checks include:
   `fix-docstring-format` (single-line docstrings become multi-line) and `format-module-section-headers` (module-level
   triple-quoted section headers become boxed `# ====` comments); see [scripts/hooks/README.md](scripts/hooks/README.md)
 
+prek builds hook environments with `uv pip install`, which would otherwise pick up a work machine's internal index from
+`~/.config/uv/uv.toml` (an internal mirror that lags public PyPI fails the install when a hook pins a brand-new
+version). The repo's [`.envrc`](.envrc) points uv at public PyPI for every `prek` run; approve it once with
+`direnv allow`.
+
 Run hooks:
 
 ```bash

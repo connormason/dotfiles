@@ -677,6 +677,7 @@ repos:
         # shellcheck does not support zsh: *.zsh files (e.g. stow/shell/.config/zsh/conf.d/*.zsh) and stowed zsh dotfiles
         exclude: |
           (?x)(
+              ^\.envrc|
               \.zsh$|
               ^stow/[^/]+/\.(zshrc|zprofile|zshenv|zlogin)$|
               ^stow/os_tools/\.config/ranger/scope\.sh$|
