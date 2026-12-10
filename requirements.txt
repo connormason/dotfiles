@@ -152,9 +152,9 @@ ruamel-yaml==0.19.1
     # via
     #   mdformat-config
     #   mdformat-front-matters
-ruff==0.17.6
+ruff==0.17.7
 shellcheck-py==0.11.0.1
-shfmt-py==4.2.0
+shfmt-py==4.3.0
 tabulate==0.10.0
     # via interrogate
 taplo==0.9.3
@@ -177,7 +177,7 @@ typing-extensions==4.16.0
 urllib3==2.8.0
     # via types-requests
 validate-pyproject==0.27
-validate-pyproject-schema-store==2026.12.6
+validate-pyproject-schema-store==2026.12.9
 wcwidth==0.9.6
     # via mdformat-gfm
 yamllint==1.38.0
