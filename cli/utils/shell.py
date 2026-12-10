@@ -3,12 +3,18 @@ Subprocess execution with live output streaming and error handling
 """
 from __future__ import annotations
 
+import codecs
 import errno
+import fcntl
 import os
 import pty
 import select
 import shlex
+import shutil
+import struct
 import subprocess
+import sys
+import termios
 import time
 from typing import TYPE_CHECKING
 from typing import Any
@@ -32,7 +38,9 @@ __all__ = [
     'detect_ssh_error',
     'first_output_line',
     'handle_command_error',
+    'pty_window_size',
     'shell_command',
+    'tee_command',
 ]
 
 
@@ -41,9 +49,11 @@ __all__ = [
 #
 # Subprocess execution with enhanced error handling and output formatting
 #
-# The shell_command() function provides two execution modes:
-#   1. capture_output=True: Captures stdout/stderr for programmatic use
-#   2. capture_output=False with indent: Streams output live via pty with indentation
+# The shell_command() function provides three execution modes:
+#   1. default:             The child inherits stdio and draws straight onto the terminal (progress bars redraw in
+#                           place); each step prints a banner() above it instead of indenting its output
+#   2. capture_output=True: Captures stdout/stderr for programmatic use
+#   3. tee=True:            Runs the child in a pty, passes its raw output through live, and also returns it
 #
 # Key features:
 #   - Automatic environment variable injection (RUN_COMMAND_ENVVARS)
@@ -72,6 +82,144 @@ class ShellCommandError(subprocess.CalledProcessError):
         return s
 
 
+def pty_window_size() -> bytes:
+    """
+    Pack the current terminal size as a ``struct winsize`` for ``TIOCSWINSZ``
+
+    ``shutil.get_terminal_size`` returns ``(columns, lines)`` but ``struct winsize`` starts with ``(rows, cols)``, so
+    the two must be swapped when packing; passing them straight through makes a wide terminal look narrow to the child.
+
+    :return: packed ``(rows, cols, xpixel, ypixel)``, falling back to 80x24 when the size cannot be determined
+    """
+    cols, rows = shutil.get_terminal_size()
+    return struct.pack('HHHH', rows, cols, 0, 0)
+
+
+def _report_timeout(cmd: list[str], timeout: float | None) -> None:
+    """
+    Print the failure message for a command that exceeded its timeout
+
+    :param cmd: the command that timed out
+    :param timeout: the timeout, in seconds, that was exceeded
+    """
+    printf(f'❌ Command timed out after {timeout}s', fg='red', bold=True)
+    printf(f'  └─ Command: {shlex.join(cmd)}',       fg='red', indent=1)
+
+
+def tee_command(
+    cmd: list[str],
+    *,
+    check: bool,
+    cwd: Path | str | None,
+    env: Mapping[str, str] | None,
+    timeout: float | None,
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[str]:
+    """
+    Run a command in a pty, passing its output through to stdout unmodified while also accumulating it
+
+    The child sees a terminal (so progress bars and color stay on) and its bytes are written to stdout as they arrive,
+    carriage returns and ANSI sequences included. ``ONLCR`` is cleared on the pty so a newline reaches stdout as LF
+    rather than CRLF; a real terminal adds the carriage return itself, and piped logs stay clean.
+
+    :param cmd: list of cmd args
+    :param check: if True, raise exception if command exits with nonzero code or times out
+    :param cwd: current working directory when command is run
+    :param env: environment variables when command is run
+    :param timeout: timeout in seconds, or None for no timeout
+    :param kwargs: additional keyword args forwarded to :class:`subprocess.Popen`
+    :raises ShellCommandError: if command exits with nonzero code and ``check=True``
+    :raises subprocess.TimeoutExpired: if command times out and ``check=True``
+    :return: :class:`subprocess.CompletedProcess` whose ``stdout`` is the full output
+    """
+    master_fd, slave_fd = pty.openpty()
+
+    # Let subprocesses detect terminal dimensions, and keep newlines as plain LF
+    try:
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, pty_window_size())
+        attrs = termios.tcgetattr(slave_fd)
+        attrs[1] &= ~termios.ONLCR
+        termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
+    except (OSError, termios.error):
+        pass
+
+    try:
+        process = subprocess.Popen(
+            cmd,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            cwd=cwd,
+            env=env,
+            universal_newlines=True,
+            **kwargs,
+        )
+    except BaseException:
+        os.close(master_fd)
+        raise
+    finally:
+        os.close(slave_fd)
+
+    # Incremental UTF-8 decoder so multibyte sequences split across os.read() chunk boundaries are buffered rather than
+    # raising UnicodeDecodeError (e.g. a 3-byte '—' straddling the 1024-byte read boundary)
+    decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+
+    all_output: str = ''
+
+    def emit(text: str) -> None:
+        nonlocal all_output
+        all_output += text
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    returncode = -1
+    timed_out  = False
+    deadline   = None if timeout is None else time.monotonic() + timeout
+    try:
+        while True:
+            # Poll with the remaining budget: a bare blocking read would never notice a hung, silent child
+            remaining = None if deadline is None else max(deadline - time.monotonic(), 0)
+            if not select.select([master_fd], [], [], remaining)[0]:
+                timed_out = True
+                break
+
+            try:
+                chunk = os.read(master_fd, 1024)
+            except OSError as e:
+                if e.errno == errno.EIO:
+                    break
+                raise
+            if not chunk:
+                break
+
+            if output := decoder.decode(chunk):
+                emit(output)
+
+        # Flush any bytes held back by the incremental decoder at stream end
+        if tail := decoder.decode(b'', final=True):
+            emit(tail)
+    finally:
+        os.close(master_fd)
+        if not timed_out:
+            try:
+                returncode = process.wait(timeout=None if deadline is None else max(deadline - time.monotonic(), 0))
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        if timed_out:
+            process.kill()
+            process.wait()
+
+    if timed_out:
+        _report_timeout(cmd, timeout)
+        if check:
+            raise subprocess.TimeoutExpired(cmd, cast('float', timeout), output=all_output)
+        return subprocess.CompletedProcess(cmd, -1, stdout=all_output)
+
+    if check and (returncode != 0):
+        raise ShellCommandError(returncode, shlex.join(cmd), stderr=all_output)
+    return subprocess.CompletedProcess(cmd, returncode, stdout=all_output)
+
+
 @overload
 def shell_command(
     cmd: list[str],
@@ -80,7 +228,7 @@ def shell_command(
     encoding: None = ...,
     check: bool = ...,
     capture_output: bool = ...,
-    indent: int | None = ...,
+    tee: bool = ...,
     cwd: Path | str | None = ...,
     env: Mapping[str, str] | None = ...,
     timeout: float | None = ...,
@@ -95,7 +243,7 @@ def shell_command(
     encoding: str | None = ...,
     check: bool = ...,
     capture_output: bool = ...,
-    indent: int | None = ...,
+    tee: bool = ...,
     cwd: Path | str | None = ...,
     env: Mapping[str, str] | None = ...,
     timeout: float | None = ...,
@@ -110,7 +258,7 @@ def shell_command(
     encoding: str | None = ...,
     check: bool = ...,
     capture_output: bool = ...,
-    indent: int | None = ...,
+    tee: bool = ...,
     cwd: Path | str | None = ...,
     env: Mapping[str, str] | None = ...,
     timeout: float | None = ...,
@@ -124,7 +272,7 @@ def shell_command(
     encoding: str | None = None,
     check: bool = True,
     capture_output: bool = False,
-    indent: int | None = None,
+    tee: bool = False,
     cwd: Path | str | None = None,
     env: Mapping[str, str] | None = None,
     timeout: float | None = None,
@@ -133,118 +281,62 @@ def shell_command(
     """
     Run command in subprocess
 
+    Runs the command with inherited stdio by default (output goes straight to the terminal), captured with
+    ``capture_output=True``, or teed with ``tee=True``.
+
     :param cmd: list of cmd args
     :param text: if True (default), file objects are opened in text mode (stdout/stderr type: str).
                  If False, file objects opened in binary mode (stdout/stderr type: bytes)
     :param encoding: text encoding to use when `text=True`
     :param check: if True, raise exception if command exits with nonzero code
     :param capture_output: if True, capture stdout/stderr from subprocess
-    :param indent: number of spaces to indent command output by if `capture_output=False`, or None
+    :param tee: if True, run in a pty and pass output through to stdout unmodified while also returning it as
+                ``stdout`` (for commands whose output is parsed but whose progress display must stay live); mutually
+                exclusive with ``capture_output``. ``text`` and ``encoding`` do not apply
     :param cwd: current working directory when command is run
     :param env: environment variables when command is run
     :param timeout: timeout in seconds for command execution, or None for no timeout
+    :raises ValueError: if both ``tee`` and ``capture_output`` are set
     :raises ShellCommandError: if command exits with nonzero code and ``check=True``
     :raises subprocess.TimeoutExpired: if command times out and ``check=True``
     :return: :class:`subprocess.CompletedProcess`
     """
-    indent_str = ' ' * (indent or 0)
-    printf(f'{indent_str}Running command: {style(shlex.join(cmd), fg="bright_magenta")}', debug=True)
+    if tee and capture_output:
+        raise ValueError('tee and capture_output are mutually exclusive')
+
+    printf(f'Running command: {style(shlex.join(cmd), fg="bright_magenta")}', debug=True)
     cmd_env: dict[str, str] = {
         **os.environ,
         **RUN_COMMAND_ENVVARS,
         **(env or {}),
     }
 
-    # Capture command output
-    if capture_output or (indent is None):
-        try:
-            return subprocess.run(
-                cmd,
-                check=check,
-                capture_output=capture_output,
-                text=text,
-                cwd=cwd,
-                env=cmd_env or None,
-                encoding=encoding,
-                timeout=timeout,
-                **kwargs,
-            )
-        except subprocess.CalledProcessError as e:
-            raise ShellCommandError(e.returncode, shlex.join(cmd), output=e.output, stderr=e.stderr) from e
-        except subprocess.TimeoutExpired as e:
-            printf(f'❌ Command timed out after {timeout}s', fg='red', bold=True, indent=indent or 0)
-            printf(f'  └─ Command: {shlex.join(cmd)}',       fg='red',            indent=(indent or 0) + 1)
-            if check:
-                raise
-            return subprocess.CompletedProcess(cmd, -1, stdout=e.stdout, stderr=e.stderr)
+    # An inherited child writes to the file descriptors directly, so push out anything buffered here first
+    sys.stdout.flush()
+    sys.stderr.flush()
 
-    # Print command real-time output
-    else:
-        master_fd, slave_fd = pty.openpty()
-        process = subprocess.Popen(
+    if tee:
+        return tee_command(cmd, check=check, cwd=cwd, env=cmd_env, timeout=timeout, **kwargs)
+
+    try:
+        return subprocess.run(
             cmd,
-            stdin=slave_fd,
-            stdout=slave_fd,
-            stderr=slave_fd,
+            check=check,
+            capture_output=capture_output,
+            text=text,
             cwd=cwd,
             env=cmd_env or None,
-            universal_newlines=True,
+            encoding=encoding,
+            timeout=timeout,
             **kwargs,
         )
-        os.close(slave_fd)
-
-        buffer:     str = ''
-        all_output: str = ''
-
-        returncode = -1
-        timed_out  = False
-        deadline   = None if timeout is None else time.monotonic() + timeout
-        try:
-            while True:
-                # Poll with the remaining budget: a bare blocking read would never notice a hung, silent child
-                remaining = None if deadline is None else max(deadline - time.monotonic(), 0)
-                if not select.select([master_fd], [], [], remaining)[0]:
-                    timed_out = True
-                    break
-
-                try:
-                    output = os.read(master_fd, 1024).decode()
-                except OSError as e:
-                    if e.errno == errno.EIO:
-                        break
-                    raise
-                if not output:
-                    break
-
-                buffer     += output
-                all_output += output
-                while '\n' in buffer:
-                    line, buffer = buffer.split('\n', 1)
-                    print(f'{indent_str}{line}')
-
-            if buffer:
-                print(f'{indent_str}{buffer}', end='')
-        finally:
-            os.close(master_fd)
-            if not timed_out:
-                try:
-                    returncode = process.wait(timeout=None if deadline is None else max(deadline - time.monotonic(), 0))
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-            if timed_out:
-                process.kill()
-                process.wait()
-
-        if timed_out:
-            printf(f'❌ Command timed out after {timeout}s',  fg='red', bold=True, indent=indent or 0)
-            printf(f'  └─ Command: {shlex.join(cmd)}',        fg='red',            indent=(indent or 0) + 1)
-            if check:
-                raise subprocess.TimeoutExpired(cmd, cast('float', timeout), output=all_output)
-            return subprocess.CompletedProcess(cmd, -1, stdout=all_output)
-
-        if check and (returncode != 0):
-            raise ShellCommandError(returncode, shlex.join(cmd), stderr=all_output)
-        return subprocess.CompletedProcess(cmd, returncode, stdout=all_output)
+    except subprocess.CalledProcessError as e:
+        raise ShellCommandError(e.returncode, shlex.join(cmd), output=e.output, stderr=e.stderr) from e
+    except subprocess.TimeoutExpired as e:
+        _report_timeout(cmd, timeout)
+        if check:
+            raise
+        return subprocess.CompletedProcess(cmd, -1, stdout=e.stdout, stderr=e.stderr)
 
 
 def capture_command(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:

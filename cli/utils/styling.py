@@ -4,6 +4,7 @@ ANSI text styling and styled console output (``style``, ``printf``, ``status_lin
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 import textwrap
 from collections.abc import Sequence
@@ -27,6 +28,7 @@ __all__ = [
     'HATCH',
     'UV',
     'arg_note',
+    'banner',
     'dim_paren',
     'optstyle',
     'pathstyle',
@@ -337,6 +339,21 @@ def printf(
         # block-buffers a pipe, while subprocesses write to it directly
         flush=True,
     )
+
+
+def banner(title: str) -> None:
+    """
+    Print a step heading: a blank line, the title in bright cyan, and a dim rule spanning the terminal
+
+    The rule is as wide as the active terminal (:func:`shutil.get_terminal_size`, which honors ``COLUMNS`` and falls
+    back to 80 columns when stdout is not a terminal). The step's own output follows unindented, so child processes
+    (uv, pytest) can redraw their progress in place.
+
+    :param title: heading text, normally an emoji-prefixed action header
+    """
+    printf('')
+    printf(title, fg='bright_cyan')
+    printf('─' * shutil.get_terminal_size().columns, dim=True)
 
 
 def status_line(

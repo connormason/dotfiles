@@ -43,6 +43,7 @@ from cli.utils.nas import warn_on_dirty_services
 from cli.utils.prompts import confirm
 from cli.utils.prompts import select_option
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import pathstyle
 from cli.utils.styling import printf
 from cli.utils.styling import style
@@ -205,18 +206,20 @@ class NasProvisionCommand(Command):
         playbook_cmd = build_nas_provision_command(args)
         resolve_reachable_nas()
 
-        printf('📦 Installing Ansible collections', fg='bright_cyan')
+        banner('📦 Installing Ansible collections')
         galaxy = shell_command(
             uv_command('run', 'ansible-galaxy', 'collection', 'install', '-r', str(ANSIBLE_REQUIREMENTS)),
             check=False,
             cwd=DOTFILES_DIR,
         )
         if galaxy.returncode != 0:
+            printf('')
             printf(
                 '🟡 Collection install failed; continuing with the collections already installed',
                 fg='bright_yellow',
             )
 
+        banner('🔧 Provisioning the NAS...')
         result = shell_command(playbook_cmd, check=False, cwd=DOTFILES_DIR)
         sys.exit(result.returncode)
 
@@ -264,6 +267,7 @@ class NasDeployCommand(Command):
             cmd.append('--dry-run')
         cmd.append(service)
 
+        banner(f'📦 Deploying {"all services" if service == "all" else service} to the NAS...')
         result = shell_command(cmd, env={'NAS_HOST': host, 'NAS_USER': user}, check=False)
         sys.exit(result.returncode)
 

@@ -4,6 +4,7 @@ Plain-text formatting helpers (paths, durations, package names, whitespace)
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
 __all__ = [
     'canonical_pkg_name',
     'cleanup_whitespace',
+    'display_width',
     'folduser',
     'format_elapsed',
 ]
@@ -86,3 +88,13 @@ def cleanup_whitespace(text: str) -> str:
     if cleaned:
         cleaned += '\n'
     return cleaned
+
+
+def display_width(text: str) -> int:
+    """
+    Count the terminal columns that text occupies, treating wide characters (emoji, CJK) as two columns
+
+    :param text: unstyled text (ANSI escape sequences are not accounted for)
+    :return: number of terminal columns
+    """
+    return sum(2 if unicodedata.east_asian_width(char) in {'W', 'F'} else 1 for char in text)

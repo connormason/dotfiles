@@ -42,7 +42,7 @@ Command Categories
 Key Features
 -----------
 - ANSI styling with full color/formatting support (style/printf functions)
-- Subprocess execution with live output streaming via pty (shell_command)
+- Subprocess execution with inherited-stdio live output under step banners, and an opt-in pty tee mode (shell_command)
 - Retry logic with exponential backoff for network operations
 - SSH error detection and helpful troubleshooting guidance
 - Environment variable configuration for debug mode and repo URLs

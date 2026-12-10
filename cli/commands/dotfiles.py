@@ -23,6 +23,7 @@ from cli.utils.formatting import folduser
 from cli.utils.prompts import confirm
 from cli.utils.shell import capture_command
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.styling import unstyle
@@ -443,11 +444,11 @@ class TrackClaudeCommand(Command):
             return
 
         # The source paths are vacant now, so a plain restow links the moved files back in without conflicts
-        printf('')
-        printf('🔗 Restowing claude package...', fg='bright_cyan')
+        banner('🔗 Restowing claude package...')
         try:
-            shell_command(['bash', str(STOW_SCRIPT), 'claude'], indent=3)
+            shell_command(['bash', str(STOW_SCRIPT), 'claude'])
         except subprocess.CalledProcessError:
+            printf('')
             printf(
                 f'❌ Restow failed: {moved} file(s) are now in the repo but NOT linked back into ~/.claude '
                 f'(stow.sh is all-or-nothing, so none were linked)',

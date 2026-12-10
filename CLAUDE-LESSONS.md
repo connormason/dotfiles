@@ -148,3 +148,15 @@ Each lesson follows this pattern:
   `app-containers/` and `scripts/dotfiles/markedit_sync.py`). Verify a link-based setup by relaunching the app and
   changing a setting through its UI, not by checking that it starts. Run `uv run pytest` (the CI command) before
   reporting a branch green.
+
+### Removing the pty from a child changes what its failure carries: `stderr` becomes `None`
+
+- **Context**: Replacing `shell_command`'s indenting pty with inherited stdio (step banners). `update-inventory` ran
+  `git pull` / `git clone` with `indent=3`, so the pty branch handed `ShellCommandError` the child's whole output as
+  `stderr`.
+- **Mistake**: Dropping `indent=` is a mechanical edit at every call site, but an inherited child's failure has
+  `stderr=None`. `handle_command_error` -> `detect_ssh_error` calls `e.stderr.decode()`, so the SSH diagnosis would have
+  crashed on exactly the failure it exists for.
+- **Rule**: Before removing a call's output mode, grep what reads the result or exception (`.stdout`, `.stderr`,
+  `handle_command_error`). A caller that parses output keeps live progress with `tee=True`; do not rely on a green test
+  suite, since the fakes return canned `CompletedProcess` objects.

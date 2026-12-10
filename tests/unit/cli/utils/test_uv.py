@@ -3,6 +3,7 @@ Unit tests for the uv command builders and virtual environment helpers
 """
 from __future__ import annotations
 
+import inspect
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from cli.infra import config
+from cli.utils import styling
 from cli.utils import uv as uv_utils
 from cli.utils import venv as venv_utils
 
@@ -96,11 +98,25 @@ class TestUvRun:
         """
         Test that the options precede the `--` separator and the command follows it
         """
-        uv_utils.uv_run(['prek', 'install'], active=True, python='3.12', indent=3, check=False)
+        uv_utils.uv_run(['prek', 'install'], active=True, python='3.12', check=False)
         assert calls == [(
             [str(config.UV_PUBLIC_SCRIPT), 'run', '--active', '--python', '3.12', '--', 'prek', 'install'],
-            {'indent': 3, 'check': False},
+            {'check': False},
         )]
+
+    def test_forwards_tee_to_shell_command(self, uv_on_path: Path, calls: list[Call]) -> None:
+        """
+        Test that shell_command options such as tee pass through uv_run untouched
+        """
+        uv_utils.uv_run(['pytest'], tee=True)
+        assert calls[0][1] == {'tee': True}
+
+    @pytest.mark.parametrize('helper', ['uv_run', 'uv_sync', 'uv_lock'])
+    def test_indent_is_not_a_uv_helper_option(self, helper: str) -> None:
+        """
+        Test that the uv helpers no longer take an indent parameter, so child output cannot be re-indented
+        """
+        assert 'indent' not in inspect.signature(getattr(uv_utils, helper)).parameters
 
 
 class TestUvSync:
@@ -109,10 +125,10 @@ class TestUvSync:
     """
     def test_defaults(self, uv_on_path: Path, calls: list[Call]) -> None:
         """
-        Test that a bare sync forwards check/indent/env defaults
+        Test that a bare sync forwards check/env defaults
         """
         uv_utils.uv_sync()
-        assert calls == [([str(config.UV_PUBLIC_SCRIPT), 'sync'], {'check': True, 'indent': 0, 'env': None})]
+        assert calls == [([str(config.UV_PUBLIC_SCRIPT), 'sync'], {'check': True, 'env': None})]
 
     def test_forwards_flags(self, uv_on_path: Path, calls: list[Call]) -> None:
         """
@@ -156,14 +172,14 @@ class TestUvLock:
         Test that each option maps to the matching uv lock flag and the call runs from the repo root
         """
         uv_utils.uv_lock(**kwargs)  # type: ignore[arg-type]
-        assert calls == [([str(config.UV_PUBLIC_SCRIPT), *expected], {'indent': 0, 'cwd': config.DOTFILES_DIR})]
+        assert calls == [([str(config.UV_PUBLIC_SCRIPT), *expected], {'cwd': config.DOTFILES_DIR})]
 
     def test_forwards_shell_command_kwargs(self, uv_on_path: Path, calls: list[Call]) -> None:
         """
         Test that check=False reaches shell_command, so a stale lock returns a status instead of raising
         """
-        uv_utils.uv_lock(check_only=True, check=False, indent=3)
-        assert calls[0][1] == {'indent': 3, 'cwd': config.DOTFILES_DIR, 'check': False}
+        uv_utils.uv_lock(check_only=True, check=False)
+        assert calls[0][1] == {'cwd': config.DOTFILES_DIR, 'check': False}
 
 
 class TestIsVenvStale:
@@ -382,3 +398,78 @@ class TestValidateVenv:
         monkeypatch.setattr(venv_utils, 'is_venv_stale', explode)
         version = f'{sys.version_info.major}.{sys.version_info.minor}.0'
         assert venv_utils.validate_venv(self._make_venv(tmp_path / 'v', version), check_stale=False).stale is False
+
+
+class TestEnsureVenv:
+    """
+    Tests for ensure_venv, which heads each child-running step with a banner instead of indenting its output
+    """
+    @pytest.fixture(autouse=True)
+    def plain_narrow_terminal(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Make banners deterministic: no color and a 40-column terminal
+        """
+        monkeypatch.setattr(styling, 'NO_COLOR', True)
+        monkeypatch.setenv('COLUMNS', '40')
+
+    @staticmethod
+    def _banners(out: str) -> list[str]:
+        """
+        Pull the titles out of rendered banners (the line above each rule)
+        """
+        lines = out.splitlines()
+        return [lines[i - 1] for i, line in enumerate(lines) if line == '─' * 40]
+
+    def test_new_venv_gets_a_creation_banner_then_a_sync_banner(
+        self,
+        uv_on_path: Path,
+        calls: list[Call],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that creating and syncing the venv each print a banner and run their child without indentation
+        """
+        monkeypatch.setattr(venv_utils, 'VENV_DIR', tmp_path / '.venv')
+
+        venv_utils.ensure_venv(groups=['lint'], inexact=True)
+
+        out = capsys.readouterr().out
+        assert self._banners(out) == ['💾 Creating virtual environment...', '📦 Syncing dependencies...']
+        assert out.endswith('─' * 40 + '\n')
+        assert calls[0] == ([str(config.UV_PUBLIC_SCRIPT), 'venv'], {})
+        assert calls[1][1] == {'check': True, 'env': None}
+
+    def test_existing_healthy_venv_only_syncs(
+        self,
+        uv_on_path: Path,
+        calls: list[Call],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that no creation banner or uv venv call appears when .venv already exists
+        """
+        venv = tmp_path / '.venv'
+        venv.mkdir()
+        monkeypatch.setattr(venv_utils, 'VENV_DIR', venv)
+        monkeypatch.setattr(venv_utils, 'validate_venv', lambda *_a, **_k: venv_utils.VenvHealth(
+            status=venv_utils.VenvStatus.HEALTHY,
+            python_version='3.12.0',
+            package_count=1,
+            stale=False,
+            message='synced',
+        ))
+
+        venv_utils.ensure_venv()
+
+        assert self._banners(capsys.readouterr().out) == ['📦 Syncing dependencies...']
+        assert [cmd[1] for cmd, _ in calls] == ['sync']
+
+    def test_indent_is_not_an_option(self) -> None:
+        """
+        Test that ensure_venv no longer takes an indent parameter
+        """
+        assert 'indent' not in inspect.signature(venv_utils.ensure_venv).parameters

@@ -574,7 +574,7 @@ repos:
           )$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
 
       # Python lint auto-fixes
@@ -592,7 +592,7 @@ repos:
   # ========================================================================================
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
 
       # Python lint check (must happen after --fix-only stage above)
@@ -677,6 +677,7 @@ repos:
         # shellcheck does not support zsh: *.zsh files (e.g. stow/shell/.config/zsh/conf.d/*.zsh) and stowed zsh dotfiles
         exclude: |
           (?x)(
+              ^\.envrc|
               \.zsh$|
               ^stow/[^/]+/\.(zshrc|zprofile|zshenv|zlogin)$|
               ^stow/os_tools/\.config/ranger/scope\.sh$|

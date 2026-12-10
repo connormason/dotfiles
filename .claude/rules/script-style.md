@@ -30,7 +30,11 @@ implementation. Scripts under [`scripts/`](../../scripts) are standalone, so the
   standalone scripts); it must never contaminate stdout.
 - Use emoji-prefixed status lines (🟢 available, 🔴 failed, 🟡 warning, ❌ inline error, ✅ success) with a reinforcing text
   color; action messages (🔎 analyzing, 🧹 cleaning, 📦 building) are `bright_cyan`.
-- Indent sub-items 3 spaces, nested details 5, deep details 7; hook detail lines 8.
+- Indent sub-items 3 spaces, nested details 5, deep details 7; hook detail lines 8. Never indent a child process's
+  output: in `run.py`, head each step that runs a child with `banner(title)` (blank line, bright-cyan title, dim
+  terminal-wide rule), let the child inherit stdio, and put a blank line between its output and the outcome line.
+  `indent=` stays on pure-print helpers only; `shell_command(..., tee=True)` is the one mode that also returns live
+  output.
 - `style()` honors `NO_COLOR`; call `folduser()` before styling a path.
 - Argparse: `RawTextHelpFormatter` with `max_help_position=50`, `add_help=False` with `-h/--help` re-added in a final
   "Other options" group, a typed `Args(argparse.Namespace)`, one local function per option group.

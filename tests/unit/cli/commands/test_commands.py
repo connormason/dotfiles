@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -23,13 +25,20 @@ from cli.infra import main as main_module
 from cli.infra.command import Command
 from cli.infra.command import get_commands
 from cli.infra.config import DOTFILES_DIR
+from cli.infra.config import MAKEFILE_GROUP_EMOJIS
+from cli.infra.config import MAKEFILE_HELP_WIDTH
+from cli.infra.config import MAKEFILE_TITLE_EMOJI
+from cli.infra.config import SCRIPT_PATH
 from cli.infra.config import ExitCode
 from cli.infra.main import Args
 from cli.infra.main import build_parser
 from cli.infra.main import main
 from cli.utils import shell as shell_module
+from cli.utils.formatting import display_width
+from cli.utils.styling import unstyle
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -391,12 +400,14 @@ class TestUpdateInventory:
         monkeypatch.setattr(inventory_commands, 'handle_command_error', lambda *args, **kwargs: None)
         monkeypatch.setattr(time,               'sleep',                lambda seconds: None)
 
-        self.failing: set[str]        = set()
-        self.dirty:   bool            = False
-        recorded:     list[list[str]] = []
+        self.failing: set[str]                = set()
+        self.kwargs:  list[dict[str, object]] = []
+        self.dirty:   bool                    = False
+        recorded:     list[list[str]]         = []
 
         def fake_shell_command(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             recorded.append(cmd)
+            self.kwargs.append(kwargs)
             if cmd[1] in self.failing:
                 raise subprocess.CalledProcessError(1, cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout=' M hosts.yml\n' if self.dirty else '')
@@ -470,6 +481,50 @@ class TestUpdateInventory:
         assert exc_info.value.code == ExitCode.COMMAND_FAILED
         assert calls == [self.STATUS, self.PULL] * 3
 
+    @pytest.mark.parametrize('existing', [True, False])
+    def test_pull_and_clone_tee_their_output_for_ssh_diagnosis(
+        self,
+        calls: list[list[str]],
+        existing: bool,
+    ) -> None:
+        """
+        Test that git pull and clone run with tee, so a failure still carries the output detect_ssh_error inspects, and
+        that neither asks for indented output
+        """
+        if existing:
+            (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self._run()
+
+        [kwargs] = self.kwargs
+        assert kwargs['tee'] is True
+        assert 'indent' not in kwargs
+
+    def test_force_reset_runs_unindented(self, calls: list[list[str]]) -> None:
+        """
+        Test that the hard reset, which only prints a failure message, inherits stdio instead of being indented
+        """
+        (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self.dirty = True
+        self._run(force=True)
+
+        assert [kwargs.get('indent') for kwargs in self.kwargs] == [None, None, None]
+
+    def test_update_runs_under_a_banner(
+        self,
+        calls: list[list[str]],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the update is headed by a banner and the outcome is separated from git's output by a blank line
+        """
+        monkeypatch.setenv('COLUMNS', '40')
+        (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self._run()
+
+        lines = unstyle(capsys.readouterr().out).splitlines()
+        assert lines == ['', '🔄 Updating inventory...', '─' * 40, '', '✅ Inventory updated']
+
 
 class TestMakefileCommand:
     """
@@ -507,3 +562,156 @@ class TestMakefileCommand:
         )
         subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, check=True)
         assert generated.read_text() == (DOTFILES_DIR / 'Makefile').read_text()
+
+
+class TestMakefileHelp:
+    """
+    Tests for the boxed, grouped `help` target that the makefile command generates
+    """
+    VAR = re.compile(r'\$\(([A-Z_]+)\)')
+
+    @pytest.fixture
+    def generate(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[str]]:
+        """
+        Build a function that runs the makefile command into a temp file and returns the generated lines
+        """
+        generated = tmp_path / 'Makefile'
+        monkeypatch.setattr(utilities_commands, 'MAKEFILE', generated)
+
+        def run() -> list[str]:
+            get_commands()['makefile'](build_parser().parse_args(['makefile']))
+            return generated.read_text().splitlines()
+
+        return run
+
+    @classmethod
+    def _help_recipe(cls, lines: list[str]) -> list[str]:
+        """
+        Get the echo lines of the help target as the text they print: variable references removed, quotes stripped
+        """
+        start = lines.index('help: ## Show this help message') + 1
+        end   = next(i for i in range(start, len(lines)) if not lines[i].startswith('\t'))
+        return [cls.VAR.sub('', line.removeprefix('\t@echo "').removesuffix('"')) for line in lines[start:end]]
+
+    def test_header_is_a_box_whose_borders_line_up(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that every row of the header box, emoji line included, is the same number of terminal columns wide
+        """
+        rows = self._help_recipe(generate())[1:7]
+
+        assert rows[0].lstrip().startswith('╭')
+        assert rows[-1].lstrip().startswith('╰')
+        assert {display_width(row) for row in rows} == {2 + MAKEFILE_HELP_WIDTH}
+        assert all(row.lstrip().startswith('│') and row.endswith('│') for row in rows[1:-1])
+
+    def test_header_titles_the_project_with_a_subtitle(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that the box carries the emoji and title, then a subtitle line
+        """
+        rows = self._help_recipe(generate())[1:7]
+
+        assert MAKEFILE_TITLE_EMOJI in rows[2]
+        assert 'dotfiles Makefile'  in rows[2]
+        assert 'Runner script'      in rows[3]
+
+    def test_each_group_has_an_emoji_heading_above_a_full_width_rule(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that a group heading is directly followed by a rule exactly MAKEFILE_HELP_WIDTH columns wide
+        """
+        recipe = self._help_recipe(generate())
+
+        for group, emoji in MAKEFILE_GROUP_EMOJIS.items():
+            heading = recipe.index(f'  {emoji}{group}')
+            assert recipe[heading + 1] == f'  {"─" * MAKEFILE_HELP_WIDTH}'
+
+    def test_commands_are_indented_four_spaces_under_their_group(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that command rows sit four spaces in, between their group's rule and the blank line closing the group
+        """
+        recipe = self._help_recipe(generate())
+
+        rule  = recipe.index(f'  {"─" * MAKEFILE_HELP_WIDTH}')
+        first = recipe[rule + 1]
+        assert first.startswith('    ')
+        assert not first.startswith('     ')
+
+    def test_group_missing_from_the_emoji_map_gets_a_plain_heading(
+        self,
+        generate: Callable[[], list[str]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """
+        Test that a group with no emoji still renders its heading, with no stray padding
+        """
+        monkeypatch.setattr(utilities_commands, 'MAKEFILE_GROUP_EMOJIS', {})
+        recipe = self._help_recipe(generate())
+
+        assert '  Setup & Environment' in recipe
+        assert recipe[recipe.index('  Setup & Environment') + 1] == f'  {"─" * MAKEFILE_HELP_WIDTH}'
+
+    def test_every_color_variable_the_help_uses_is_defined(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that each $(VAR) referenced in the help recipe has a matching assignment, and that YELLOW is gone
+        """
+        lines   = generate()
+        defined = {line.split(' :=')[0] for line in lines if ' := ' in line}
+        used    = {name for line in lines if line.startswith('\t@echo') for name in self.VAR.findall(line)}
+
+        assert used <= defined
+        assert 'YELLOW' not in defined
+        assert {'BRIGHT_CYAN', 'BOLD', 'DIM', 'DIM_BRIGHT_WHITE'} <= defined
+
+    def test_targets_and_recipes_are_unchanged(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that each command keeps its documented target line and its run.py recipe beneath the help target
+        """
+        lines = generate()
+
+        assert 'install: ## Install dependencies into active environment (or .venv if no active environment)' in lines
+        assert f'\t@python3 {SCRIPT_PATH.relative_to(DOTFILES_DIR)} install' in lines
+
+    def test_dollar_signs_in_descriptions_are_escaped_for_make(self, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that a literal $ in a description survives both make and the shell, which would otherwise expand $VISUAL
+        """
+        config_row = next(line for line in generate() if '$(BRIGHT_WHITE)config ' in line)
+        assert '\\$$VISUAL / \\$$EDITOR' in config_row
+
+    @pytest.mark.skipif(not shutil.which('make'), reason='make not available')
+    def test_make_prints_the_dollar_signs_literally(self, tmp_path: Path, generate: Callable[[], list[str]]) -> None:
+        """
+        Test that `make help` shows $VISUAL and $EDITOR even when those variables are set in the environment
+        """
+        generate()
+        result = subprocess.run(
+            ['make', '-f', str(tmp_path / 'Makefile'), 'help'],
+            env={**os.environ, 'VISUAL': 'leaked-visual', 'EDITOR': 'leaked-editor'},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        assert '$VISUAL / $EDITOR' in unstyle(result.stdout)
+        assert 'leaked' not in result.stdout
+
+
+class TestEscapeForMakeEcho:
+    """
+    Tests for escape_for_make_echo
+    """
+    @pytest.mark.parametrize(
+        ('text', 'expected'),
+        [
+            ('plain text',  'plain text'),
+            ('$VISUAL',     '\\$$VISUAL'),
+            ('say "hi"',    'say \\"hi\\"'),
+            ('`date`',      '\\`date\\`'),
+            ('back\\slash', 'back\\\\slash'),
+            ("it's fine",   "it's fine"),
+        ],
+    )
+    def test_escapes_for_the_shell_then_for_make(self, text: str, expected: str) -> None:
+        """
+        Test that shell-significant characters inside double quotes are escaped and every dollar sign is doubled
+        """
+        assert utilities_commands.escape_for_make_echo(text) == expected

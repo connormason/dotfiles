@@ -705,3 +705,74 @@ class TestNasProvision:
             get_commands()['nas-provision'](_provision_args(extra_vars=['oops']))
 
         assert probed == []
+
+
+class TestNasBanners:
+    """
+    Tests for the banners that head the NAS commands' child processes
+    """
+    @pytest.fixture(autouse=True)
+    def _target(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        Skip inventory resolution and the SSH probe, and fix the terminal width the rules are drawn at
+        """
+        monkeypatch.setattr(deploy_commands, 'resolve_reachable_nas', lambda: ('h', 'u'))
+        monkeypatch.setenv('COLUMNS', '40')
+
+    @staticmethod
+    def _titles(capsys: pytest.CaptureFixture[str]) -> list[str]:
+        """
+        Return the title above each full-width rule in the output
+        """
+        lines = _output(capsys).splitlines()
+        return [lines[i - 1] for i, line in enumerate(lines) if line == '─' * 40]
+
+    def test_provision_heads_the_galaxy_install_and_the_playbook(
+        self,
+        fake_shell: FakeShell,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that nas-provision prints one banner per child process, in run order
+        """
+        with pytest.raises(SystemExit):
+            get_commands()['nas-provision'](_provision_args())
+
+        assert self._titles(capsys) == ['📦 Installing Ansible collections', '🔧 Provisioning the NAS...']
+        for _cmd, kwargs in fake_shell.calls:
+            assert 'indent' not in kwargs
+
+    def test_provision_warning_is_separated_from_galaxy_output(
+        self,
+        fake_shell: FakeShell,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the failed-install warning follows a blank line rather than butting against ansible-galaxy output
+        """
+        fake_shell.results['ansible-galaxy'] = _done(1)
+        with pytest.raises(SystemExit):
+            get_commands()['nas-provision'](_provision_args())
+
+        lines   = _output(capsys).splitlines()
+        warning = next(i for i, line in enumerate(lines) if 'Collection install failed' in line)
+        assert lines[warning - 1] == ''
+
+    @pytest.mark.parametrize(('service', 'title'), [
+        ('glance', '📦 Deploying glance to the NAS...'),
+        ('all',    '📦 Deploying all services to the NAS...'),
+    ])
+    def test_deploy_heads_the_sync(
+        self,
+        fake_shell: FakeShell,
+        capsys: pytest.CaptureFixture[str],
+        service: str,
+        title: str,
+    ) -> None:
+        """
+        Test that nas-deploy announces what it is deploying before the rsync and remote deploy output
+        """
+        with pytest.raises(SystemExit):
+            get_commands()['nas-deploy'](argparse.Namespace(service=service, dry_run=False))
+
+        assert self._titles(capsys) == [title]

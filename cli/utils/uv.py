@@ -149,8 +149,9 @@ def ensure_uv(*, install_if_missing: bool | None = None, quiet: bool = False, in
         sys.exit(ExitCode.SETUP_ERROR)
 
     if uv_info := check_uv():
+        printf('')
         printf(
-            f'✅ uv {style(uv_info["version"], fg="bright_cyan")} installed successfully\n',
+            f'✅ uv {style(uv_info["version"], fg="bright_cyan")} installed successfully',
             fg='bright_green',
             indent=3,
         )
@@ -166,7 +167,6 @@ def uv_run(
     *,
     active: bool = False,
     python: str | float | None = None,
-    indent: int | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """
@@ -175,8 +175,8 @@ def uv_run(
     :param command: command args to execute
     :param active: prefer the active virtual environment over the project's virtual environment
     :param python: the Python interpreter to use for the run environment
-    :param indent: number of spaces to indent command output by, or None
-    :param kwargs: additional keyword args to forward to :func:`shell_command`
+    :param kwargs: additional keyword args to forward to :func:`shell_command` (for example ``tee=True`` to also
+                   capture the output while it streams)
     :return: :class:`subprocess.CompletedProcess`
     """
     cmd: list[str] = ['run']
@@ -184,7 +184,7 @@ def uv_run(
         cmd.append('--active')
     if python:
         cmd.extend(['--python', str(python)])
-    return shell_command(uv_command(*cmd, '--', *command), indent=indent, **kwargs)
+    return shell_command(uv_command(*cmd, '--', *command), **kwargs)
 
 
 def uv_sync(
@@ -208,7 +208,6 @@ def uv_sync(
     locked: bool = False,
     frozen: bool = False,
     dry_run: bool = False,
-    indent: int = 0,
     check: bool = True,
     env: dict[str, str] | None = None,
     **kwargs: Any,
@@ -235,7 +234,6 @@ def uv_sync(
     :param locked: assert that the `uv.lock` will remain unchanged
     :param frozen: sync without updating the `uv.lock`
     :param dry_run: perform a dry run, without writing the lockfile or modifying the project environment
-    :param indent: number of spaces to indent command output by if `capture_output=False`
     :param check: if True, raise exception if command exits with nonzero code
     :param env: environment variables when command is run
     :param kwargs: additional keyword args to forward to :func:`shell_command`
@@ -282,7 +280,7 @@ def uv_sync(
     if dry_run:
         cmd.append('--dry-run')
 
-    return shell_command(uv_command(*cmd), check=check, indent=indent, env=env, **kwargs)
+    return shell_command(uv_command(*cmd), check=check, env=env, **kwargs)
 
 
 def uv_lock(
@@ -291,7 +289,6 @@ def uv_lock(
     refresh: bool = False,
     upgrade: bool = False,
     upgrade_packages: Sequence[str] | None = None,
-    indent: int = 0,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """
@@ -301,7 +298,6 @@ def uv_lock(
     :param refresh: refresh cached package metadata (``--refresh``)
     :param upgrade: allow upgrades of every package (``--upgrade``)
     :param upgrade_packages: allow upgrades of only these packages (``--upgrade-package`` for each)
-    :param indent: number of spaces to indent command output by
     :param kwargs: additional keyword args to forward to :func:`shell_command` (e.g. ``check=False`` to receive a
                    nonzero exit status instead of an exception)
     :raises ShellCommandError: if command exits with nonzero code (unless ``check=False`` is forwarded)
@@ -316,7 +312,7 @@ def uv_lock(
         cmd.append('--upgrade')
     for package in (upgrade_packages or []):
         cmd.extend(['--upgrade-package', package])
-    return shell_command(uv_command(*cmd), indent=indent, cwd=DOTFILES_DIR, **kwargs)
+    return shell_command(uv_command(*cmd), cwd=DOTFILES_DIR, **kwargs)
 
 
 def uv_pip_list(

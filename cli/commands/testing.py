@@ -11,6 +11,7 @@ from typing import ClassVar
 
 from cli.infra.command import Command
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.uv import uv_command
 
@@ -222,13 +223,13 @@ class _PytestCommand(Command, register=False):
         ]
 
     def _print_header(self, args: Args) -> None:
-        printf('🖥  Running tests...', fg='bright_cyan')
+        banner('🖥  Running tests...')
         if self._coverage(args):
-            printf('📊 coverage analysis enabled', fg='bright_green', indent=3)
+            printf('📊 coverage analysis enabled', fg='bright_green')
         if self._durations(args) is not None:
-            printf('🕗 timing analysis enabled', fg='bright_green', indent=3)
+            printf('🕗 timing analysis enabled', fg='bright_green')
         if 'not slow' in (self._marker(args) or ''):
-            printf('🚀 skipping slow tests', fg='bright_magenta', indent=3)
+            printf('🚀 skipping slow tests', fg='bright_magenta')
 
     def run(self, args: Args) -> None:
         self._print_header(args)

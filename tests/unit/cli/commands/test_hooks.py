@@ -177,7 +177,7 @@ class TestPrepareHooks:
 
         assert exc_info.value.code == 0
         expected = ['prek', 'prepare-hooks', 'ruff', '--skip', 'mypy', '--verbose']
-        assert calls == [(expected, {'indent': 3, 'check': False})]
+        assert calls == [(expected, {'check': False})]
 
     def test_propagates_exit_code(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """

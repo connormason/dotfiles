@@ -50,6 +50,7 @@ behavior. When a script's copy disagrees with it, the script is wrong.
 | `unstyle(text)`                   | Strip ANSI escape sequences. Canonical name; do not use `remove_ansi()`           | tests, width math |
 | `folduser(path)`                  | Replace the home directory with `~`. Call it before `style()` when showing a path | every script      |
 | `printf(text, *, indent, …)`      | Styled `print()` with indentation and debug/verbose gating                        | every script      |
+| `banner(title)`                   | Step heading: blank line, bright-cyan title, dim rule as wide as the terminal     | `run.py` only     |
 | `pathstyle(path)`                 | `style(folduser(path), fg='magenta')`                                             | on demand         |
 | `optstyle(text)`                  | `style(text, fg='yellow')` for CLI option names                                   | on demand         |
 | `typestyle(val)`                  | Style a Python value by type (`None`, `bool`, `Path`, numbers, `str`, sequences)  | on demand         |
@@ -166,6 +167,21 @@ printf('🔎 Linting code...', fg='bright_cyan')
 printf(f'Running {style("ruff check", fg="bright_magenta")}', indent=3)
 ```
 
+In `run.py`, a step that runs a child process uses `banner()` instead, and the child's output is **not** indented:
+
+```python
+banner('🔎 Linting code...')
+printf(f'Running {style("ruff check", fg="bright_magenta")}')     # optional, directly beneath the rule
+uv_run(cmd, check=False)                                          # inherits stdio; uv and pytest draw their own progress
+```
+
+`banner()` prints a blank line, the title in `bright_cyan`, and a dim `─` rule as wide as the terminal (`COLUMNS`, or 80
+when stdout is not a terminal). Put a blank line between a child's output and the outcome line that follows it
+(`printf('')`), and drop `indent=` from every call that runs a child: `shell_command()` never re-indents output, because
+an interactive terminal program redraws with carriage returns and cursor sequences that cannot be indented line by line.
+Use `shell_command(..., tee=True)` only when the output is also parsed; the child then runs in a pty and its raw output
+is passed through.
+
 ### Success, Warning, and Error Messages<a name="success-warning-and-error-messages"></a>
 
 ```python
@@ -218,7 +234,7 @@ printf(style('Valid', fg='green'), indent=8, verbose=True)
 | ----------- | ------ | ------------------------------------------------ |
 | 0           | 0      | Top-level status and action headers              |
 | 1           | 3      | Sub-items, detail messages, remediation hints    |
-| 2           | 5      | Nested details, indented command output          |
+| 2           | 5      | Nested details                                   |
 | 3           | 7      | Deep diagnostic output                           |
 | Hook detail | 8      | Detail lines under a hook `ERROR` / `INFO` label |
 

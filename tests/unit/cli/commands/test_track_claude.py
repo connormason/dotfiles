@@ -416,6 +416,38 @@ class TestTrackClaudeCommand:
         assert (stow / 'skills' / 'foo' / 'SKILL.md').read_text(encoding='utf-8') == 'skill'
         assert calls == [['bash', str(STOW_SCRIPT), 'claude']]
 
+    def test_restow_runs_under_a_banner_with_unindented_output(
+        self,
+        claude: tuple[Path, Path],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the restow is headed by a banner and its output is neither indented nor followed by a stray blank
+        """
+        config, _ = claude
+        _write(config / 'skills' / 'foo' / 'SKILL.md', 'skill')
+
+        monkeypatch.setenv('COLUMNS', '40')
+        monkeypatch.setattr('cli.commands.dotfiles.confirm', lambda *args, **kwargs: True)
+
+        seen: list[dict[str, object]] = []
+
+        def fake_shell_command(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            seen.append(kwargs)
+            print('stow output')
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr('cli.commands.dotfiles.shell_command', fake_shell_command)
+
+        self._run()
+        assert seen == [{}]
+
+        lines = unstyle(capsys.readouterr().out).splitlines()
+        rule  = lines.index('─' * 40)
+        assert lines[rule - 2:rule + 2] == ['', '🔗 Restowing claude package...', '─' * 40, 'stow output']
+        assert lines[rule + 2] == ''
+
     def test_failed_restow_exits_command_failed(
         self,
         claude: tuple[Path, Path],
