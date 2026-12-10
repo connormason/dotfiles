@@ -144,7 +144,7 @@ SCRIPT_HELP_COL_SPACING: int = 4
 MAKEFILE_HELP_COL_SPACING: int = 4
 
 # Width (in terminal columns) of the header box and the group rules in the generated Makefile `help` output
-MAKEFILE_HELP_WIDTH: int = 100
+MAKEFILE_HELP_WIDTH: int = 140
 
 # Emoji shown before the project name in the header box of the generated Makefile `help` output
 MAKEFILE_TITLE_EMOJI: str = '🏠'
