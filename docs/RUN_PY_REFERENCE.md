@@ -50,7 +50,7 @@ the entry point; the code behind it lives in the [`cli/`](../cli/README.md) pack
 - [Implementation Details](#implementation-details)
   - [Argument Parser Construction](#argument-parser-construction)
   - [Makefile Generation](#makefile-generation)
-  - [Live Output via PTY](#live-output-via-pty)
+  - [Live Output with `tee`](#live-output-with-tee)
 
 <!-- mdformat-toc end -->
 
@@ -974,7 +974,11 @@ text unchanged, so `printf()` prints no escape codes.
 
 ```python
 printf('Styled output', fg='green', bold=True, indent=4, debug=True)
+banner('🔎 Linting code...')    # blank line, bright-cyan title, dim rule as wide as the terminal
 ```
+
+`banner()` heads every step that runs a child process; the child's output follows unindented. Its rule is
+`shutil.get_terminal_size().columns` wide, so it honors `COLUMNS` and is 80 columns when stdout is not a terminal.
 
 ### Shell Command Execution<a name="shell-command-execution"></a>
 
@@ -985,8 +989,12 @@ The `shell_command()` function provides robust subprocess execution:
 result = shell_command(['ls', '-la'], capture_output=True, text=True)
 print(result.stdout)
 
-# Live output with indentation
-shell_command(['make', 'build'], indent=3)
+# Live output: the child inherits stdio and draws on the terminal itself, under a banner
+banner('📦 Building...')
+shell_command(['make', 'build'])
+
+# Live output that is also returned (pty; raw passthrough)
+result = shell_command(['git', 'pull'], tee=True, check=False)
 
 # Custom environment and working directory
 shell_command(
@@ -1004,7 +1012,8 @@ shell_command(
 - `encoding`: Text encoding (when `text=True`)
 - `check`: If True, raise exception on non-zero exit (default: True)
 - `capture_output`: If True, capture stdout/stderr instead of printing
-- `indent`: Number of spaces to indent output (when not capturing)
+- `tee`: If True, run in a pty, pass the output through unmodified and also return it (mutually exclusive with
+  `capture_output`; see [Live Output with `tee`](#live-output-with-tee))
 - `cwd`: Working directory for command execution
 - `env`: Environment variables (merged with `os.environ` and `RUN_COMMAND_ENVVARS`)
 - `timeout`: Command timeout in seconds
@@ -1013,7 +1022,7 @@ shell_command(
 
 - Raises `ShellCommandError` (extends `CalledProcessError`) with formatted output
 - Timeout handling with graceful process termination
-- Live output via PTY for real-time display
+- `sys.stdout` and `sys.stderr` are flushed before the child starts, so output stays ordered when stdout is piped
 
 **Global environment:** Commands inherit environment from:
 
@@ -1417,8 +1426,11 @@ CLEAN_PATTERN_GROUPS: dict[str, list[str]] = {
 
 1. **Use shell_command:** Don't call `subprocess.run()` directly
 2. **Set appropriate timeouts:** Prevent hanging on network operations
-3. **Capture when needed:** Use `capture_output=True` for parsing, live output for user feedback
-4. **Check return codes:** Use `check=True` (default) unless failure is expected
+3. **Capture when needed:** Use `capture_output=True` for parsing, `tee=True` to parse output and keep live progress,
+   and the default (inherited stdio) for everything else
+4. **Head each child with a banner:** Call `banner('📦 Doing the thing...')` before a child runs; never indent a child's
+   output
+5. **Check return codes:** Use `check=True` (default) unless failure is expected
 
 ### Styling Guidelines<a name="styling-guidelines"></a>
 
@@ -1506,17 +1518,25 @@ python3 run.py pre
 
 1. **Filters commands:** Excludes commands with `script_only = True`
 2. **Groups targets:** Organizes by `group` attribute with section headers
-3. **Generates help:** Color-coded help target using Make variables
+3. **Generates help:** A boxed, color-coded `help` target built from Make variables: a rounded green header
+   (`MAKEFILE_TITLE_EMOJI` plus title and a dim subtitle, `MAKEFILE_HELP_WIDTH` = 100 columns wide), then per group a
+   bright-cyan heading (emoji from `MAKEFILE_GROUP_EMOJIS`; a group missing from the map gets a plain heading) above a
+   dim 100-column rule, with command names in bright white and descriptions dim, indented four spaces. `display_width()`
+   counts emoji and East Asian wide characters as two columns so the box borders line up, and `$` in a description is
+   escaped so `$VISUAL` prints literally
 4. **Phony targets:** All targets marked `.PHONY` (no file dependencies)
 
-### Live Output via PTY<a name="live-output-via-pty"></a>
+### Live Output with `tee`<a name="live-output-with-tee"></a>
 
-For real-time command output (when `indent` specified and `capture_output=False`):
+The default mode needs no machinery: the child inherits stdio, so progress bars and prompts work as in any shell. Only
+`tee=True` runs the child in a pseudo-terminal, for callers that parse the output of a command whose live display must
+survive (for example `update-inventory`, whose failure output feeds `detect_ssh_error`):
 
-1. Opens pseudo-terminal (PTY) with master/slave file descriptors
+1. Opens pseudo-terminal (PTY) with master/slave file descriptors, sized from the real terminal (`pty_window_size()`
+   packs rows before columns, as `struct winsize` expects) and with `ONLCR` cleared so newlines stay LF
 2. Spawns subprocess with stdin/stdout/stderr connected to slave FD
-3. Reads from master FD in 1024-byte chunks
-4. Prints lines as they arrive (buffering incomplete lines)
-5. Handles timeout and cleanup gracefully
+3. Reads from master FD in 1024-byte chunks, decoding UTF-8 incrementally across chunk boundaries
+4. Writes each chunk to stdout unmodified (carriage returns and ANSI sequences included) and accumulates it
+5. Handles timeout and cleanup gracefully; both pty descriptors are closed if the spawn fails
 
-This provides better UX than `subprocess.PIPE` for long-running commands.
+The accumulated output is returned as `stdout` (or as `stderr` of the `ShellCommandError` on a nonzero exit).
