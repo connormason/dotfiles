@@ -19,6 +19,7 @@ from cli.infra.config import InstallableTool
 from cli.utils.formatting import folduser
 from cli.utils.shell import ShellCommandError
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import pathstyle
 from cli.utils.styling import printf
 from cli.utils.styling import style
@@ -167,10 +168,10 @@ def run_installer(tool_name: InstallableTool, *, indent: int = 0) -> bool:
     Run an installer script from ``scripts/install/`` and return True on success.
 
     Uses ``--ensure`` mode which suppresses the installer's banner and installs only if the tool is missing.
-    Output is streamed in real-time with indentation via :func:`shell_command`.
+    Output is streamed in real-time via :func:`shell_command`, under a :func:`banner` heading.
 
     :param tool_name: name of tool to run installer script for ("uv")
-    :param indent: number of spaces to indent output by
+    :param indent: number of spaces to indent the failure messages by
     :raises ValueError: if `tool_name` is not a tool we have an installer script for
     :return: True if installation succeeded, False otherwise
     """
@@ -184,9 +185,9 @@ def run_installer(tool_name: InstallableTool, *, indent: int = 0) -> bool:
 
     check_script_validity(script_path, f'{tool_name} installer script', indent=indent)
 
-    printf(f'💿 Installing {style(tool_name, fg="white", bold=True)}...', fg='bright_cyan', indent=indent)
+    banner(f'💿 Installing {style(tool_name, fg="white", bold=True)}...')
     try:
-        shell_command([sys.executable, str(script_path), '--ensure'], indent=indent + 2)
+        shell_command([sys.executable, str(script_path), '--ensure'])
     except ShellCommandError as e:
         printf(
             f'❌ {style(tool_name, fg="white", bold=True)} installation failed (exit code {e.returncode})',

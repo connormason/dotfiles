@@ -11,6 +11,7 @@ from cli.infra.command import Command
 from cli.infra.config import DERIVED_FILE_HOOK_IDS
 from cli.infra.config import ExitCode
 from cli.utils.python import check_python
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.uv import ensure_uv
@@ -38,15 +39,15 @@ __all__ = [
 # ==================================================================================================
 
 
-def regenerate_derived_files(*, indent: int = 0) -> None:
+def regenerate_derived_files() -> None:
     """
     Regenerate files derived from ``uv.lock`` (exported requirements + pinned hook versions).
 
     Runs the ``uv-export`` / ``sync-with-uv`` / ``sync-pre-commit-deps`` prek hooks against all files. These are fixer
     hooks that exit nonzero when they rewrite a file, so the run uses ``check=False``.
     """
-    printf('📦 Regenerating files derived from uv.lock...', fg='bright_cyan', indent=indent)
-    uv_run(['prek', 'run', '--all-files', '--no-progress', *DERIVED_FILE_HOOK_IDS], indent=indent + 3, check=False)
+    banner('📦 Regenerating files derived from uv.lock...')
+    uv_run(['prek', 'run', '--all-files', '--no-progress', *DERIVED_FILE_HOOK_IDS], check=False)
 
 
 class LockCommand(Command):
@@ -70,10 +71,9 @@ class LockCommand(Command):
         check_python(quiet=True)
         ensure_uv(quiet=True)
 
-        printf('🔒 Updating uv.lock...', fg='bright_cyan')
-        result = uv_lock(refresh=args.refresh, check=False, indent=3)
+        banner('🔒 Updating uv.lock...')
+        result = uv_lock(refresh=args.refresh, check=False)
         if result.returncode == 0:
-            printf('')
             regenerate_derived_files()
         sys.exit(result.returncode)
 
@@ -89,8 +89,10 @@ class LockCheckCommand(Command):
         check_python(quiet=True)
         ensure_uv(quiet=True)
 
-        printf('🔎 Checking uv.lock...', fg='bright_cyan')
-        result = uv_lock(check_only=True, check=False, indent=3)
+        banner('🔎 Checking uv.lock...')
+        result = uv_lock(check_only=True, check=False)
+
+        printf('')
         if result.returncode != 0:
             printf('🔴 uv.lock is out of date', fg='bright_red')
             printf(f'Update it with: {style("make lock", fg="bright_magenta")}', fg='bright_white', indent=3)
@@ -122,10 +124,9 @@ class LockUpgradeCommand(Command):
         check_python(quiet=True)
         ensure_uv(quiet=True)
 
-        printf('⏬ Upgrading uv.lock...', fg='bright_cyan')
-        result = uv_lock(upgrade=not args.packages, upgrade_packages=args.packages, check=False, indent=3)
+        banner('⏬ Upgrading uv.lock...')
+        result = uv_lock(upgrade=not args.packages, upgrade_packages=args.packages, check=False)
         if result.returncode == 0:
-            printf('')
             regenerate_derived_files()
         sys.exit(result.returncode)
 

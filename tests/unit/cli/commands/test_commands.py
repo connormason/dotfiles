@@ -28,6 +28,7 @@ from cli.infra.main import Args
 from cli.infra.main import build_parser
 from cli.infra.main import main
 from cli.utils import shell as shell_module
+from cli.utils.styling import unstyle
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -391,12 +392,14 @@ class TestUpdateInventory:
         monkeypatch.setattr(inventory_commands, 'handle_command_error', lambda *args, **kwargs: None)
         monkeypatch.setattr(time,               'sleep',                lambda seconds: None)
 
-        self.failing: set[str]        = set()
-        self.dirty:   bool            = False
-        recorded:     list[list[str]] = []
+        self.failing: set[str]                = set()
+        self.kwargs:  list[dict[str, object]] = []
+        self.dirty:   bool                    = False
+        recorded:     list[list[str]]         = []
 
         def fake_shell_command(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             recorded.append(cmd)
+            self.kwargs.append(kwargs)
             if cmd[1] in self.failing:
                 raise subprocess.CalledProcessError(1, cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout=' M hosts.yml\n' if self.dirty else '')
@@ -469,6 +472,50 @@ class TestUpdateInventory:
 
         assert exc_info.value.code == ExitCode.COMMAND_FAILED
         assert calls == [self.STATUS, self.PULL] * 3
+
+    @pytest.mark.parametrize('existing', [True, False])
+    def test_pull_and_clone_tee_their_output_for_ssh_diagnosis(
+        self,
+        calls: list[list[str]],
+        existing: bool,
+    ) -> None:
+        """
+        Test that git pull and clone run with tee, so a failure still carries the output detect_ssh_error inspects, and
+        that neither asks for indented output
+        """
+        if existing:
+            (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self._run()
+
+        [kwargs] = self.kwargs
+        assert kwargs['tee'] is True
+        assert 'indent' not in kwargs
+
+    def test_force_reset_runs_unindented(self, calls: list[list[str]]) -> None:
+        """
+        Test that the hard reset, which only prints a failure message, inherits stdio instead of being indented
+        """
+        (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self.dirty = True
+        self._run(force=True)
+
+        assert [kwargs.get('indent') for kwargs in self.kwargs] == [None, None, None]
+
+    def test_update_runs_under_a_banner(
+        self,
+        calls: list[list[str]],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """
+        Test that the update is headed by a banner and the outcome is separated from git's output by a blank line
+        """
+        monkeypatch.setenv('COLUMNS', '40')
+        (inventory_commands.INVENTORY_DIR / '.git').mkdir(parents=True)
+        self._run()
+
+        lines = unstyle(capsys.readouterr().out).splitlines()
+        assert lines == ['', '🔄 Updating inventory...', '─' * 40, '', '✅ Inventory updated']
 
 
 class TestMakefileCommand:

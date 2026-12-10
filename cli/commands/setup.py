@@ -22,6 +22,7 @@ from cli.utils.doctor_checks import doctor_checks
 from cli.utils.prompts import confirm
 from cli.utils.python import check_python
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import pathstyle
 from cli.utils.styling import printf
 from cli.utils.styling import status_line
@@ -156,14 +157,12 @@ class InstallCommand(Command):
         ensure_uv()
 
         if active_venv := os.environ.get('VIRTUAL_ENV'):
-            printf(f'📦 Installing dependencies into active environment: {pathstyle(active_venv)}', fg='bright_cyan')
+            banner(f'📦 Installing dependencies into active environment: {pathstyle(active_venv)}')
             uv_sync(
                 active=True,
                 inexact=True,
                 no_dev=not getattr(args, 'dev', False),
-                indent=3,
             )
-            printf('')
         else:
             ensure_venv(
                 inexact=True,
@@ -171,10 +170,10 @@ class InstallCommand(Command):
             )
 
         if args.hooks:
-            printf('💿 Installing pre-commit hooks...', fg='bright_cyan')
-            uv_run(['prek', 'install', '-f'], active=active_venv is not None, indent=3)
-            printf('')
+            banner('💿 Installing pre-commit hooks...')
+            uv_run(['prek', 'install', '-f'], active=active_venv is not None)
 
+        printf('')
         if args.shell:
             enter_venv()
             return
@@ -199,17 +198,16 @@ class DevCommand(InstallCommand):
         ensure_uv()
 
         if active_venv := os.environ.get('VIRTUAL_ENV'):
-            printf(f'📦 Installing dependencies into active environment: {pathstyle(active_venv)}', fg='bright_cyan')
-            uv_sync(active=True, inexact=True, indent=3)
-            printf('')
+            banner(f'📦 Installing dependencies into active environment: {pathstyle(active_venv)}')
+            uv_sync(active=True, inexact=True)
         else:
             ensure_venv(inexact=True)
 
         if args.hooks:
-            printf('💿 Installing pre-commit hooks...', fg='bright_cyan')
-            uv_run(['prek', 'install'], active=active_venv is not None, indent=3)
-            printf('')
+            banner('💿 Installing pre-commit hooks...')
+            uv_run(['prek', 'install'], active=active_venv is not None)
 
+        printf('')
         if args.shell:
             enter_venv()
             return
@@ -356,6 +354,7 @@ class DoctorCommand(Command):
         checks = doctor_checks()
 
         if args.fix or args.yes:
+            fixed = False
             for check in checks:
                 if check.ok or not check.fix:
                     continue
@@ -366,9 +365,12 @@ class DoctorCommand(Command):
                     printf(f'Skipped {check.name}', dim=True, indent=3)
                     continue
 
-                printf(f'🔧 {check.name}: {command}', fg='bright_cyan')
-                shell_command(check.fix, indent=3, check=False, cwd=DOTFILES_DIR)
+                banner(f'🔧 {check.name}: {command}')
+                shell_command(check.fix, check=False, cwd=DOTFILES_DIR)
+                fixed = True
 
+            if fixed:
+                printf('')
             checks = doctor_checks()
 
         for check in checks:

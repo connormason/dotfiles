@@ -18,6 +18,7 @@ from cli.infra.config import PRUNE_MERGED_SCRIPT
 from cli.infra.config import SCRIPT_PATH
 from cli.utils.scripts import check_script_validity
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.styling import unstyle
@@ -89,7 +90,7 @@ class PruneBranchesCommand(Command):
     def run(self, args: Args) -> None:
         check_script_validity(PRUNE_MERGED_SCRIPT, 'git-prune-merged script')
 
-        # Inherit stdio (no capture, no indent) so the script's confirmation prompt can read the terminal
+        # Inherit stdio (no capture) so the script's confirmation prompt can read the terminal
         result = shell_command(
             [
                 str(PRUNE_MERGED_SCRIPT),
@@ -154,7 +155,7 @@ class DiagnoseCommand(Command):
     def run(self, args: Args) -> None:
         check_script_validity(DIAGNOSTIC_SCRIPT_PATH, 'python diagnostic script')
 
-        printf('🔧 Running python diagnostic script...', fg='bright_cyan')
+        banner('🔧 Running python diagnostic script...')
         shell_command([
             sys.executable,
             str(DIAGNOSTIC_SCRIPT_PATH),
@@ -162,7 +163,7 @@ class DiagnoseCommand(Command):
             *(['--save']                                                     if args.save                   else []),
             *(['--json']                                                     if args.json                   else []),
             *(['--output', str(args.output)]                                 if args.output                 else []),
-        ], indent=3)
+        ])
 
 
 class MakefileCommand(Command):

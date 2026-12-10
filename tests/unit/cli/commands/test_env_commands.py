@@ -198,7 +198,7 @@ class TestLockCommands:
         Test that lock forwards --refresh and exits successfully
         """
         assert self._run(*argv) == 0
-        assert self.calls == [{'refresh': refresh, 'check': False, 'indent': 3}]
+        assert self.calls == [{'refresh': refresh, 'check': False}]
 
     def test_lock_propagates_failure(self) -> None:
         """
@@ -212,7 +212,7 @@ class TestLockCommands:
         Test that an up-to-date lock reports success and returns normally
         """
         assert self._run('lock-check') == 0
-        assert self.calls == [{'check_only': True, 'check': False, 'indent': 3}]
+        assert self.calls == [{'check_only': True, 'check': False}]
         assert 'up to date' in unstyle(capsys.readouterr().out)
 
     def test_lock_check_stale_exits_1_with_hint(self, capsys: pytest.CaptureFixture[str]) -> None:
@@ -231,7 +231,7 @@ class TestLockCommands:
         Test that without -P every package is upgraded, and the hook reminder is printed on success
         """
         assert self._run('lock-upgrade') == 0
-        assert self.calls == [{'upgrade': True, 'upgrade_packages': None, 'check': False, 'indent': 3}]
+        assert self.calls == [{'upgrade': True, 'upgrade_packages': None, 'check': False}]
 
         out = unstyle(capsys.readouterr().out)
         assert 'Regenerating files derived from uv.lock' in out
@@ -241,7 +241,7 @@ class TestLockCommands:
         Test that repeated -P options upgrade only those packages
         """
         assert self._run('lock-upgrade', '-P', 'ruff', '-P', 'pytest') == 0
-        assert self.calls == [{'upgrade': False, 'upgrade_packages': ['ruff', 'pytest'], 'check': False, 'indent': 3}]
+        assert self.calls == [{'upgrade': False, 'upgrade_packages': ['ruff', 'pytest'], 'check': False}]
 
     def test_lock_upgrade_failure_skips_the_reminder(self, capsys: pytest.CaptureFixture[str]) -> None:
         """
@@ -312,7 +312,7 @@ class TestInstallAndDev:
         get_commands()['install'](_parse('install', '--dev', '--hooks', '--shell'))
 
         assert self.venv_calls == [{'inexact': True, 'no_dev': False}]
-        assert self.uv_runs    == [(['prek', 'install', '-f'], {'active': False, 'indent': 3})]
+        assert self.uv_runs    == [(['prek', 'install', '-f'], {'active': False})]
         assert self.entered    == 1
 
     def test_install_into_active_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -323,7 +323,7 @@ class TestInstallAndDev:
         get_commands()['install'](_parse('install'))
 
         assert self.venv_calls == []
-        assert self.sync_calls == [{'active': True, 'inexact': True, 'no_dev': True, 'indent': 3}]
+        assert self.sync_calls == [{'active': True, 'inexact': True, 'no_dev': True}]
 
     def test_dev_defaults_install_hooks_and_enter_shell(self) -> None:
         """
@@ -332,7 +332,7 @@ class TestInstallAndDev:
         get_commands()['dev'](_parse('dev'))
 
         assert self.venv_calls == [{'inexact': True}]
-        assert self.uv_runs    == [(['prek', 'install'], {'active': False, 'indent': 3})]
+        assert self.uv_runs    == [(['prek', 'install'], {'active': False})]
         assert self.entered    == 1
 
     def test_dev_opt_outs(self) -> None:
@@ -432,7 +432,7 @@ class TestDiagnose:
         monkeypatch.setattr(utilities_commands, 'shell_command',         fake_shell_command)
 
         get_commands()['diagnose'](_parse('diagnose', *argv))
-        assert calls == [([sys.executable, str(DIAGNOSTIC_SCRIPT_PATH), *extra], {'indent': 3})]
+        assert calls == [([sys.executable, str(DIAGNOSTIC_SCRIPT_PATH), *extra], {})]
 
 
 # ==================================================================================================

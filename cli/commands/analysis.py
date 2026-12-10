@@ -10,7 +10,7 @@ from typing import ClassVar
 from cli.infra.command import Command
 from cli.infra.config import DOTFILES_DIR
 from cli.utils.shell import shell_command
-from cli.utils.styling import printf
+from cli.utils.styling import banner
 
 __all__ = [
     'DocsAuditCommand',
@@ -65,6 +65,6 @@ class DocsAuditCommand(Command):
 
         # Keep stdout machine-readable under --json
         if not args.json:
-            printf('🔎 Auditing README documentation...', fg='bright_cyan')
+            banner('🔎 Auditing README documentation...')
         result = shell_command(cmd, check=False, cwd=DOTFILES_DIR)
         sys.exit(result.returncode)

@@ -19,6 +19,7 @@ from cli.infra.config import VENVSHELL_SCRIPT_PATH
 from cli.infra.config import ExitCode
 from cli.utils.scripts import check_script_validity
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.uv import find_uv_executable
 from cli.utils.uv import uv_command
@@ -273,7 +274,6 @@ def ensure_venv(
     active: bool = False,
     locked: bool = False,
     frozen: bool = False,
-    indent: int = 0,
     env: dict[str, str] | None = None,
     **kwargs: Any,
 ) -> Path:
@@ -300,7 +300,6 @@ def ensure_venv(
     :param active: sync dependencies to the active virtual environment
     :param locked: assert that the `uv.lock` will remain unchanged
     :param frozen: sync without updating the `uv.lock`
-    :param indent: number of spaces to indent command output by if `capture_output=False`
     :param env: environment variables to forward to :func:`shell_command` calls
     :param kwargs: additional keyword args to forward to :func:`shell_command` calls
     :raises ShellCommandError: if command exits with nonzero code and ``check=True``
@@ -309,15 +308,14 @@ def ensure_venv(
     if VENV_DIR.exists():
         health = validate_venv(VENV_DIR, check_stale=False)
         if health.status == VenvStatus.BROKEN_SYMLINK:
-            printf('🔴 .venv has broken symlinks, recreating...', fg='bright_yellow', indent=indent)
+            printf('🔴 .venv has broken symlinks, recreating...', fg='bright_yellow')
             shutil.rmtree(VENV_DIR)
 
     if not VENV_DIR.exists():
-        printf('💾 Creating virtual environment...', fg='bright_cyan', indent=indent)
-        shell_command(uv_command('venv'), indent=indent)
-        printf('')
+        banner('💾 Creating virtual environment...')
+        shell_command(uv_command('venv'))
 
-    printf('📦 Syncing dependencies...', fg='bright_cyan', indent=indent)
+    banner('📦 Syncing dependencies...')
     uv_sync(
         extra=extra,
         extras=extras,
@@ -338,10 +336,8 @@ def ensure_venv(
         locked=locked,
         frozen=frozen,
         env=env,
-        indent=indent + 3,
         **kwargs,
     )
-    printf('')
     return VENV_DIR
 
 

@@ -22,6 +22,7 @@ from cli.utils.formatting import folduser
 from cli.utils.retry import retry_on_failure
 from cli.utils.shell import handle_command_error
 from cli.utils.shell import shell_command
+from cli.utils.styling import banner
 from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.styling import typestyle
@@ -271,11 +272,10 @@ class UpdateInventoryCommand(Command):
                     capture_output=True,
                 )
                 if result.stdout.strip():
-                    printf('⚠️  Uncommitted changes detected, resetting...', fg='yellow', indent=3)
+                    printf('⚠️  Uncommitted changes detected, resetting...', fg='yellow')
                     shell_command(
                         ['git', 'reset', '--hard', 'HEAD'],
                         cwd=INVENTORY_DIR,
-                        indent=3,
                     )
             except subprocess.CalledProcessError:
                 pass    # Continue with pull anyway
@@ -284,7 +284,7 @@ class UpdateInventoryCommand(Command):
             cp = shell_command(
                 ['git', 'pull', 'origin', 'main'],
                 cwd=INVENTORY_DIR,
-                indent=3,
+                tee=True,   # a failure's output is what handle_command_error scans for SSH problems
                 timeout=timeout,
                 **kwargs,
             )
@@ -292,6 +292,7 @@ class UpdateInventoryCommand(Command):
             handle_command_error(e, 'Error pulling inventory repo')
             raise
         else:
+            printf('')
             printf('✅ Inventory updated', fg='bright_green')
             return cp
 
@@ -308,7 +309,7 @@ class UpdateInventoryCommand(Command):
         try:
             cp = shell_command(
                 ['git', 'clone', '--no-progress', INVENTORY_REPO_URL, str(INVENTORY_DIR)],
-                indent=3,
+                tee=True,   # a failure's output is what handle_command_error scans for SSH problems
                 timeout=timeout,
                 **kwargs,
             )
@@ -316,11 +317,12 @@ class UpdateInventoryCommand(Command):
             handle_command_error(e, 'Error cloning inventory repo')
             raise
         else:
+            printf('')
             printf('✅ Inventory cloned', fg='bright_green')
             return cp
 
     def run(self, args: Args) -> None:
-        printf('🔄 Updating inventory...', fg='bright_white')
+        banner('🔄 Updating inventory...')
         try:
 
             # Case 1: Inventory directory exists and is a git repo - pull latest changes

@@ -10,7 +10,7 @@ from typing import cast
 
 from cli.infra.command import Command
 from cli.utils.python import check_python
-from cli.utils.styling import printf
+from cli.utils.styling import banner
 from cli.utils.uv import ensure_uv
 from cli.utils.uv import uv_run
 from cli.utils.venv import ensure_venv
@@ -90,8 +90,8 @@ class InstallHooksCommand(Command):
         if args.verbose:
             cmd.append('--verbose')
 
-        printf('🪝 Installing prek git hook shims...', fg='bright_cyan')
-        result = uv_run(cmd, indent=3, check=False)
+        banner('🪝 Installing prek git hook shims...')
+        result = uv_run(cmd, check=False)
         sys.exit(result.returncode)
 
 
@@ -139,8 +139,8 @@ class PrepareHooksCommand(Command):
         if args.verbose:
             cmd.append('--verbose')
 
-        printf('⏬ Preparing prek hook environments...', fg='bright_cyan')
-        result = uv_run(cmd, indent=3, check=False)
+        banner('⏬ Preparing prek hook environments...')
+        result = uv_run(cmd, check=False)
         sys.exit(result.returncode)
 
 
@@ -191,8 +191,8 @@ class UninstallHooksCommand(Command):
         if args.verbose:
             cmd.append('--verbose')
 
-        printf('🧹 Uninstalling prek git hook shims...', fg='bright_cyan')
-        result = uv_run(cmd, indent=3, check=False)
+        banner('🧹 Uninstalling prek git hook shims...')
+        result = uv_run(cmd, check=False)
         sys.exit(result.returncode)
 
 
@@ -363,12 +363,12 @@ class RunHooksCommand(Command):
         cmd = self.build_command(args)
 
         if getattr(args, 'all_files', False):
-            printf('🕝 Running prek hooks on all project files...',     fg='bright_cyan')
+            banner('🕝 Running prek hooks on all project files...')
         elif files := getattr(args, 'files', None):
             files = cast('list[str]', files)
-            printf(f'🕝 Running prek hooks on {len(files)} file(s)...', fg='bright_cyan')
+            banner(f'🕝 Running prek hooks on {len(files)} file(s)...')
         else:
-            printf('🕝 Running prek hooks...',                          fg='bright_cyan')
+            banner('🕝 Running prek hooks...')
 
         result = uv_run(cmd, check=False)
         sys.exit(result.returncode)
