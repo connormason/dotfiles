@@ -49,6 +49,11 @@ CHILD_RUNNING_HELPERS = frozenset({
 })
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
 def _parse(*argv: str) -> argparse.Namespace:
     """
     Parse a run.py command line into the typed root namespace
@@ -67,42 +72,17 @@ def _called_name(node: ast.Call) -> str | None:
     return None
 
 
-class TestNoIndentedChildOutput:
-    """
-    Tests that no call site still asks a child-running helper to indent its output
-    """
-    def test_no_child_running_helper_receives_indent(self) -> None:
-        """
-        Test that shell_command, uv_run, uv_sync, uv_lock, ensure_venv and friends are never passed indent
-        """
-        offenders: list[str] = []
-        for path in sorted(CLI_DIR.rglob('*.py')):
-            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
-                if isinstance(node, ast.Call) and (_called_name(node) in CHILD_RUNNING_HELPERS):
-                    if any(keyword.arg == 'indent' for keyword in node.keywords):
-                        offenders.append(f'{path.relative_to(DOTFILES_DIR)}:{node.lineno} {_called_name(node)}')
-
-        assert offenders == []
-
-    def test_the_walk_would_catch_an_offender(self) -> None:
-        """
-        Test that the AST check flags a child-running call that passes indent
-        """
-        [call] = [n for n in ast.walk(ast.parse("uv_run(['x'], indent=3)")) if isinstance(n, ast.Call)]
-        assert _called_name(call) in CHILD_RUNNING_HELPERS
-        assert any(keyword.arg == 'indent' for keyword in call.keywords)
-
-
 class _Harness:
     """
     Run a command with its environment helpers stubbed and a fake child that announces itself on stdout
     """
-    NOOPS = ('check_python', 'ensure_uv', 'ensure_venv', 'enter_venv', 'check_script_validity')
+    NOOPS         = ('check_python', 'ensure_uv', 'ensure_venv', 'enter_venv', 'check_script_validity')
     CHILD_HELPERS = ('shell_command', 'uv_run', 'uv_lock', 'uv_sync')
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> None:
         self.monkeypatch = monkeypatch
         self.module      = module
+
         self.calls: list[tuple[str, list[str] | dict[str, object]]] = []
 
         monkeypatch.setattr(styling, 'NO_COLOR', True)
@@ -142,44 +122,77 @@ def _banner_before_each_child(out: str) -> list[str]:
 
     A banner is a blank line, a title, and a full-width rule; other lines may sit between the rule and the child.
     """
-    lines  = out.splitlines()
-    titles = []
+    lines = out.splitlines()
+
+    titles: list[str] = []
     for index, line in enumerate(lines):
         if line != CHILD:
             continue
+
         rules = [i for i in range(index) if lines[i] == RULE]
         assert rules, f'no banner before child at line {index}:\n{out}'
+
         rule = rules[-1]
         assert lines[rule - 2] == '', f'banner is not preceded by a blank line:\n{out}'
         assert not any(lines[i] == CHILD for i in range(rule, index)), f'child shares a banner with another:\n{out}'
         titles.append(lines[rule - 1])
+
     return titles
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
+
+
+class TestNoIndentedChildOutput:
+    """
+    Tests that no call site still asks a child-running helper to indent its output
+    """
+    def test_no_child_running_helper_receives_indent(self) -> None:
+        """
+        Test that shell_command, uv_run, uv_sync, uv_lock, ensure_venv and friends are never passed indent
+        """
+        offenders: list[str] = []
+        for path in sorted(CLI_DIR.rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if isinstance(node, ast.Call) and (_called_name(node) in CHILD_RUNNING_HELPERS):
+                    if any(keyword.arg == 'indent' for keyword in node.keywords):
+                        offenders.append(f'{path.relative_to(DOTFILES_DIR)}:{node.lineno} {_called_name(node)}')
+
+        assert offenders == []
+
+    def test_the_walk_would_catch_an_offender(self) -> None:
+        """
+        Test that the AST check flags a child-running call that passes indent
+        """
+        [call] = [n for n in ast.walk(ast.parse("uv_run(['x'], indent=3)")) if isinstance(n, ast.Call)]
+        assert _called_name(call) in CHILD_RUNNING_HELPERS
+        assert any(keyword.arg == 'indent' for keyword in call.keywords)
 
 
 @pytest.mark.parametrize(
     ('module', 'argv', 'titles'),
     [
-        (hooks_commands, ['install-hooks'],  ['🪝 Installing prek git hook shims...']),
-        (hooks_commands, ['prepare-hooks'],  ['⏬ Preparing prek hook environments...']),
-        (hooks_commands, ['uninstall-hooks'], ['🧹 Uninstalling prek git hook shims...']),
-        (hooks_commands, ['run-hooks'],      ['🕝 Running prek hooks...']),
-        (hooks_commands, ['run-hooks', '-a'], ['🕝 Running prek hooks on all project files...']),
-        (hooks_commands, ['pre'],            ['🕝 Running prek hooks on all project files...']),
-        (
-            dependencies_commands,
-            ['lock'],
-            ['🔒 Updating uv.lock...', '📦 Regenerating files derived from uv.lock...'],
-        ),
-        (dependencies_commands, ['lock-check'], ['🔎 Checking uv.lock...']),
-        (
-            dependencies_commands,
-            ['lock-upgrade'],
-            ['⏬ Upgrading uv.lock...', '📦 Regenerating files derived from uv.lock...'],
-        ),
-        (dependencies_commands, ['lock-sync'], ['📦 Regenerating files derived from uv.lock...']),
-        (utilities_commands, ['diagnose'], ['🔧 Running python diagnostic script...']),
-        (analysis_commands, ['docs-audit'], ['🔎 Auditing README documentation...']),
-        (testing_commands, ['test'], ['🖥  Running tests...']),
+        (hooks_commands,        ['install-hooks'],   ['🪝 Installing prek git hook shims...']),
+        (hooks_commands,        ['prepare-hooks'],   ['⏬ Preparing prek hook environments...']),
+        (hooks_commands,        ['uninstall-hooks'], ['🧹 Uninstalling prek git hook shims...']),
+        (hooks_commands,        ['run-hooks'],       ['🕝 Running prek hooks...']),
+        (hooks_commands,        ['run-hooks', '-a'], ['🕝 Running prek hooks on all project files...']),
+        (hooks_commands,        ['pre'],             ['🕝 Running prek hooks on all project files...']),
+        (dependencies_commands, ['lock'],            [
+            '🔒 Updating uv.lock...',
+            '📦 Regenerating files derived from uv.lock...',
+        ]),
+        (dependencies_commands, ['lock-check'],      ['🔎 Checking uv.lock...']),
+        (dependencies_commands, ['lock-upgrade'],    [
+            '⏬ Upgrading uv.lock...',
+            '📦 Regenerating files derived from uv.lock...',
+        ]),
+        (dependencies_commands, ['lock-sync'],       ['📦 Regenerating files derived from uv.lock...']),
+        (utilities_commands,    ['diagnose'],        ['🔧 Running python diagnostic script...']),
+        (analysis_commands,     ['docs-audit'],      ['🔎 Auditing README documentation...']),
+        (testing_commands,      ['test'],            ['🖥  Running tests...']),
     ],
 )
 def test_every_child_runs_under_a_banner(
@@ -193,7 +206,6 @@ def test_every_child_runs_under_a_banner(
     Test that each child process is preceded by its own blank line, title, and terminal-wide rule
     """
     _Harness(monkeypatch, module).run(*argv)
-
     assert _banner_before_each_child(capsys.readouterr().out) == titles
 
 

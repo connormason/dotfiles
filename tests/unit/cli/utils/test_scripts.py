@@ -70,5 +70,4 @@ class TestRunInstaller:
         monkeypatch.setattr(scripts, 'shell_command', failing)
 
         assert scripts.run_installer('uv', indent=3) is False
-
         assert '   ❌ uv installation failed (exit code 7)' in capsys.readouterr().out

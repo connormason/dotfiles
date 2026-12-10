@@ -20,16 +20,16 @@ class TestDisplayWidth:
     @pytest.mark.parametrize(
         ('text', 'columns'),
         [
-            ('',                  0),
-            ('plain text',       10),
-            ('📦',                2),
-            ('📦 Setup',          8),
-            ('日本語',             6),
-            ('\uff21\uff22',      4),   # fullwidth A and B
-            ('🖥',                1),
-            ('🖥  Testing',       10),
-            ('─' * 5,             5),
-            ('│  🏠  title  │',  15),
+            ('',                0),
+            ('plain text',      10),
+            ('📦',              2),
+            ('📦 Setup',        8),
+            ('日本語',           6),
+            ('\uff21\uff22',    4),   # fullwidth A and B
+            ('🖥',              1),
+            ('🖥  Testing',     10),
+            ('─' * 5,           5),
+            ('│  🏠  title  │', 15),
         ],
     )
     def test_counts_wide_characters_as_two_columns(self, text: str, columns: int) -> None:

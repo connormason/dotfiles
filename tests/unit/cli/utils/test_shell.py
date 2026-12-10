@@ -82,7 +82,7 @@ class TestShellCommandInherited:
         """
         Test that a timed-out child returns returncode -1 promptly when check is disabled
         """
-        start = time.monotonic()
+        start  = time.monotonic()
         result = shell_command(['sleep', '30'], timeout=0.3, check=False)
         assert result.returncode == -1
         assert time.monotonic() - start < PROMPT_SECONDS
@@ -210,7 +210,7 @@ class TestShellCommandTee:
         """
         Test that a timed-out command returns returncode -1 promptly when check is disabled
         """
-        start = time.monotonic()
+        start  = time.monotonic()
         result = shell_command(['sleep', '30'], tee=True, timeout=0.3, check=False)
         assert result.returncode == -1
         assert time.monotonic() - start < PROMPT_SECONDS
@@ -274,5 +274,4 @@ class TestPtyWindowSize:
         Test that struct winsize receives (rows, cols), the reverse of shutil.get_terminal_size
         """
         monkeypatch.setattr(shell.shutil, 'get_terminal_size', lambda *_a, **_k: os.terminal_size((132, 50)))
-
         assert struct.unpack('HHHH', pty_window_size()) == (50, 132, 0, 0)

@@ -675,7 +675,6 @@ class TestMakefileHelp:
         Test that a literal $ in a description survives both make and the shell, which would otherwise expand $VISUAL
         """
         config_row = next(line for line in generate() if '$(BRIGHT_WHITE)config ' in line)
-
         assert '\\$$VISUAL / \\$$EDITOR' in config_row
 
     @pytest.mark.skipif(not shutil.which('make'), reason='make not available')
@@ -684,10 +683,9 @@ class TestMakefileHelp:
         Test that `make help` shows $VISUAL and $EDITOR even when those variables are set in the environment
         """
         generate()
-        env    = {**os.environ, 'VISUAL': 'leaked-visual', 'EDITOR': 'leaked-editor'}
         result = subprocess.run(
             ['make', '-f', str(tmp_path / 'Makefile'), 'help'],
-            env=env,
+            env={**os.environ, 'VISUAL': 'leaked-visual', 'EDITOR': 'leaked-editor'},
             capture_output=True,
             text=True,
             check=True,
@@ -704,12 +702,12 @@ class TestEscapeForMakeEcho:
     @pytest.mark.parametrize(
         ('text', 'expected'),
         [
-            ('plain text',        'plain text'),
-            ('$VISUAL',           '\\$$VISUAL'),
-            ('say "hi"',          'say \\"hi\\"'),
-            ('`date`',            '\\`date\\`'),
-            ('back\\slash',       'back\\\\slash'),
-            ("it's fine",         "it's fine"),
+            ('plain text',  'plain text'),
+            ('$VISUAL',     '\\$$VISUAL'),
+            ('say "hi"',    'say \\"hi\\"'),
+            ('`date`',      '\\`date\\`'),
+            ('back\\slash', 'back\\\\slash'),
+            ("it's fine",   "it's fine"),
         ],
     )
     def test_escapes_for_the_shell_then_for_make(self, text: str, expected: str) -> None:

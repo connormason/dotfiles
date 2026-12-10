@@ -427,6 +427,7 @@ class TestTrackClaudeCommand:
         """
         config, _ = claude
         _write(config / 'skills' / 'foo' / 'SKILL.md', 'skill')
+
         monkeypatch.setenv('COLUMNS', '40')
         monkeypatch.setattr('cli.commands.dotfiles.confirm', lambda *args, **kwargs: True)
 
@@ -440,8 +441,8 @@ class TestTrackClaudeCommand:
         monkeypatch.setattr('cli.commands.dotfiles.shell_command', fake_shell_command)
 
         self._run()
-
         assert seen == [{}]
+
         lines = unstyle(capsys.readouterr().out).splitlines()
         rule  = lines.index('─' * 40)
         assert lines[rule - 2:rule + 2] == ['', '🔗 Restowing claude package...', '─' * 40, 'stow output']
