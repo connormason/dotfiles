@@ -175,7 +175,7 @@ class TestConclude:
         """
         conclusion = netwatch.conclude('local', Counter(ok=4))
         assert 'AT&T service is fine' in conclusion
-        assert 'its AT&T cable' in conclusion
+        assert 'its AT&T cable'       in conclusion
 
     def test_without_wifi(self) -> None:
         """
