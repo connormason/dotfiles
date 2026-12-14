@@ -1,0 +1,26 @@
+# Managed by Ansible (roles/netwatch). A probe-only Wi-Fi link to the AT&T gateway: everything it learns goes to routing
+# table {{ netwatch_wifi_route_table }}, which only sockets bound to the interface consult. The wired default route is untouched.
+[connection]
+id=att-probe
+type=wifi
+interface-name={{ netwatch_wifi_iface }}
+autoconnect-retries=0
+
+[wifi]
+mode=infrastructure
+ssid={{ netwatch_wifi_ssid }}
+band={{ netwatch_wifi_band }}
+powersave=2
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk={{ netwatch_wifi_psk | replace('\\', '\\\\') }}
+
+[ipv4]
+method=auto
+route-table={{ netwatch_wifi_route_table }}
+routing-rule1=priority 1000 oif {{ netwatch_wifi_iface }} table {{ netwatch_wifi_route_table }}
+ignore-auto-dns=true
+
+[ipv6]
+method=disabled

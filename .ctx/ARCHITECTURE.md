@@ -98,6 +98,8 @@ fails when this list drifts from the playbook):
 - `backup`: nightly restic backup of a ZFS snapshot of `config` and `backups` to Backblaze B2 (systemd timer, prune,
   failure alert through `nas-notify`); does nothing until `backup_b2_bucket` is set
 - `samba`: Samba file sharing
+- `netwatch`: probe-only Wi-Fi link to the AT&T gateway for the outage logger; does nothing until
+  `netwatch_wifi_ssid` is set
 - `mdns`: Avahi and a systemd publisher announcing `<name>.local` for each web UI in `local_services`
 - `docker`: Docker Engine and compose plugin (the v1 `docker-compose` package is removed), `daemon.json` log limits, a
   weekly image-prune timer, docker-group membership, the `~/docker` skeleton and shared `.env`, `deploy.sh`

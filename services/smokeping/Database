@@ -1,0 +1,14 @@
+*** Database ***
+
+step     = 60
+pings    = 20
+
+# consfn mrhb pdp total
+
+AVERAGE  0.5   1  10080
+AVERAGE  0.5  10   4320
+    MIN  0.5  10   4320
+    MAX  0.5  10   4320
+AVERAGE  0.5  60   2160
+    MAX  0.5  60   2160
+    MIN  0.5  60   2160

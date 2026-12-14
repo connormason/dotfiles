@@ -53,6 +53,8 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`ntfy`](#ntfy)
   - [`docker-proxy`](#docker-proxy)
   - [`filebrowser`](#filebrowser)
+  - [`netwatch`](#netwatch)
+  - [`smokeping`](#smokeping)
 - [Data flow](#data-flow)
 - [Storage layout](#storage-layout)
 - [Secrets](#secrets)
@@ -71,7 +73,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 
 | Container        | Image                                 | Host Port(s)                                    | Purpose                                                         |
 | ---------------- | ------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
-| `caddy`          | `caddy:2-alpine`                      | `80/tcp`, `443/tcp`, `32443/tcp`, `8920/tcp`    | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
+| `caddy`          | `caddy:2-alpine`                      | `80`, `443`, `32443`, `8920`, `8443` (all tcp)  | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
 | `glance`         | `glanceapp/glance`                    | `8080/tcp`                                      | Dashboard / homepage                                            |
 | `home-assistant` | `homeassistant/home-assistant`        | host networking (`8123/tcp`, not declared here) | Home automation hub (**disabled**)                              |
 | `pihole`         | `pihole/pihole:latest`                | `53/tcp`, `53/udp`, `67/udp`, `8053/tcp` → 80   | DNS, ad-blocking, DHCP (**disabled**)                           |
@@ -86,6 +88,8 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `ntfy`           | `binwiederhier/ntfy:v2.11.0`          | `127.0.0.1:2586` → 80 (loopback only)           | Push-notification channel for host alerts                       |
 | `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0` | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
 | `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`    | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
+| `netwatch`       | `nas-netwatch:local` (built)          | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
+| `smokeping`      | `lscr.io/linuxserver/smokeping`       | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
 
 The compose files declare neither the Home Assistant port `8123` nor the Flaresolverr port `8191`; both are upstream
 defaults that nothing in this repository verifies.
@@ -113,6 +117,7 @@ variable, set in the NAS host variables of the inventory. In the URLs below, `<t
 | Glance       | `https://nas.<tailnet>.ts.net/glance`       | Prefix stripped before proxying                                                                           |
 | Plex         | `https://nas.<tailnet>.ts.net:32443`        | Dedicated port; `ADVERTISE_IP` must match                                                                 |
 | Jellyfin     | `https://nas.<tailnet>.ts.net:8920`         | Dedicated port, so no `BaseUrl` is needed; see [Jellyfin](#jellyfin) for sharing                          |
+| ntfy         | `https://nas.<tailnet>.ts.net:8443`         | Dedicated port: the ntfy apps need the server at the root path; see [`ntfy`](#ntfy)                       |
 
 The template skips the `pihole` entry of `tailscale_services` in its loop and emits a hard-coded `/pihole` route to
 `pihole:80` instead. The route is therefore always in the Caddyfile, even while PiHole is disabled and nothing in this
@@ -136,6 +141,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://prowlarr.local`     | `prowlarr:9696`     |
 | `http://transmission.local` | `transmission:9091` |
 | `http://filebrowser.local`  | `filebrowser:80`    |
+| `http://smokeping.local`    | `smokeping:80`      |
 
 `homeassistant.local` is announced by Home Assistant OS itself and is not part of this list. `ntfy` is loopback-only,
 and `flaresolverr` and `medialink` have no web UI, so none of the three has a name.
@@ -428,8 +434,16 @@ docker exec ntfy ntfy token add alerts
 
 A publish from the host then looks like
 `curl -H "Authorization: Bearer <token>" -d "message" http://127.0.0.1:2586/nas-alerts`. Subscribe from a phone through
-the ntfy app once the server has a tailnet route (a `tailscale_services` entry in the inventory); no compose setting
-here exposes it beyond the NAS.
+the ntfy app over the tailnet, which takes four steps:
+
+1. Add `{name: ntfy, port: 80, dedicated_port: 8443}` to `tailscale_services` in the inventory. For an iPhone, also set
+   `ntfy_ios_push: true`: the server then sends ntfy.sh a wake-up request carrying a hash of the topic and no message
+   text, which is what lets iOS deliver at once.
+2. Apply: `python3 run.py nas-provision --tags docker,tailscale,services`, then `docker restart caddy` on the NAS.
+3. Create a read-only user for the phone:
+   `docker exec -it ntfy ntfy user add phone && docker exec ntfy ntfy access phone 'nas-*' read-only`.
+4. With Tailscale connected on the phone, add the server `https://nas.<tailnet>.ts.net:8443` and that user in the ntfy
+   app, then subscribe to `nas-alerts`.
 
 ### `docker-proxy`<a name="docker-proxy"></a>
 
@@ -458,6 +472,31 @@ docker logs filebrowser 2>&1 | grep -i password
 
 Like the Caddyfile, `config.yaml` is a single-file bind mount: after editing it, run `docker restart filebrowser`. The
 `stable` tag floats, so the image only updates through the manual pull in [Refreshing images](#refreshing-images).
+
+### `netwatch`<a name="netwatch"></a>
+
+Temporary diagnostic for internet outages, built from [`netwatch/`](netwatch/netwatch.py). Every 5 seconds it pings the
+home router, the AT&T gateway, the ISP's gateway and two public addresses, and tests DNS; where a Wi-Fi interface exists
+(the [`netwatch`](../roles/netwatch/README.md) role) it repeats the key probes over it. Every minute it records the
+gateway's uptime, fiber signal and error counters. An outage needs two failed rounds in a row.
+
+It uses host networking so probes can be bound to `br0` and to the Wi-Fi interface. Data lives in the `netwatch_data`
+volume: `samples-<date>.csv`, `gateway.csv` and `incidents.jsonl`.
+
+```bash
+docker exec netwatch python /app/netwatch.py report   # list outages and their likely cause
+docker cp netwatch:/data ./netwatch-data              # copy the raw records out
+```
+
+After each recovery it publishes to the `nas-alerts` ntfy topic using `ntfy_alerts_token`, rendered into `netwatch/.env`
+from [`netwatch/env.j2`](netwatch/env.j2) (see [Secrets](#secrets) for the first deploy).
+
+### `smokeping`<a name="smokeping"></a>
+
+Graphs latency and loss to each hop on `http://smokeping.local` (host port `8087`), always over the wired path. The
+tracked [`smokeping/Targets`](smokeping/Targets) and [`smokeping/Database`](smokeping/Database) are mounted over the
+image's generated files; after editing either, run `docker restart smokeping`. `Database` changes apply only to new
+graph files. State lives in `/storage/media/config/smokeping`.
 
 ## Data flow<a name="data-flow"></a>
 
@@ -488,7 +527,8 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 │   ├── sonarr/
 │   ├── radarr/
 │   ├── prowlarr/
-│   └── ntfy/
+│   ├── ntfy/
+│   └── smokeping/
 ├── downloads/
 │   └── complete/           # Transmission's download directory; medialink links from here
 │       ├── tv/
@@ -499,14 +539,14 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 └── music/
 ```
 
-| Path (under `/storage/media`) | Mounted by                                                                                            |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `config/<name>`               | the app of the same name (`plex`, `jellyfin`, `transmission`, `sonarr`, `radarr`, `prowlarr`, `ntfy`) |
-| `downloads`                   | `transmission`, `sonarr` (as `/data`), `radarr` (as `/data`), `medialink`                             |
-| `watch`                       | `transmission`                                                                                        |
-| `tv`                          | `plex`, `jellyfin`, `sonarr` (as `/data/tv`), `medialink`                                             |
-| `movies`                      | `plex`, `jellyfin`, `radarr` (as `/data/movies`), `medialink`                                         |
-| `music`                       | `plex`, `jellyfin`                                                                                    |
+| Path (under `/storage/media`) | Mounted by                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `config/<name>`               | the app of the same name (`plex`, `jellyfin`, `transmission`, `sonarr`, `radarr`, `prowlarr`, `ntfy`, `smokeping`) |
+| `downloads`                   | `transmission`, `sonarr` (as `/data`), `radarr` (as `/data`), `medialink`                                          |
+| `watch`                       | `transmission`                                                                                                     |
+| `tv`                          | `plex`, `jellyfin`, `sonarr` (as `/data/tv`), `medialink`                                                          |
+| `movies`                      | `plex`, `jellyfin`, `radarr` (as `/data/movies`), `medialink`                                                      |
+| `music`                       | `plex`, `jellyfin`                                                                                                 |
 
 All of these mounts are read-write (no compose file sets `:ro` on them), except `filebrowser`, which mounts the whole
 `/storage` pool read-only. `flaresolverr` mounts nothing. The mounts of the other services (Glance, Caddy, PiHole, Home
@@ -528,12 +568,12 @@ reads it through `env_file: .env`, although no file under `services/glance/` ref
 its `compose.yml`. The path is relative to `~/docker`, because `deploy.sh` passes `--project-directory ~/docker`. The
 `services` role renders each `env.j2` to `~/docker/<svc>/.env` (mode `0600`) from inventory variables, but only for
 services that have a `compose.yml`. A disabled service therefore needs no inventory variable and gets no fresh `.env`.
-Two services have an `env.j2` today. `medialink` is enabled, so the `services` role renders its `.env` (see the first
-deploy note below). `pihole` is disabled, so nothing renders `pihole/.env`; a `~/docker/pihole/.env` already on the NAS
-stays in place, since the sync neither ships nor deletes `.env` files. Because rsync never deletes, a service disabled
-after it was deployed keeps its NAS `compose.yml` (so `deploy.sh all` keeps deploying it), but its `.env` is no longer
-re-rendered, since the role checks the `compose.yml` in the controller's checkout. Rotate such a service's secret only
-after removing the NAS copy.
+Three services have an `env.j2` today. `netwatch` and `medialink` are enabled. For `medialink`, the `services` role
+renders its `.env` (see the first deploy note below). `pihole` is disabled, so nothing renders `pihole/.env`; a
+`~/docker/pihole/.env` already on the NAS stays in place, since the sync neither ships nor deletes `.env` files. Because
+rsync never deletes, a service disabled after it was deployed keeps its NAS `compose.yml` (so `deploy.sh all` keeps
+deploying it), but its `.env` is no longer re-rendered, since the role checks the `compose.yml` in the controller's
+checkout. Rotate such a service's secret only after removing the NAS copy.
 
 **First deploy of a service with an `env.j2`: render before CI deploys.** The CI deploy renders nothing, and `deploy.sh`
 fails the service with `env file …/<svc>/.env not found` when the file is absent, so a push that adds such a service

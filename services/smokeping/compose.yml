@@ -1,0 +1,19 @@
+---
+services:
+  smokeping:
+    image: lscr.io/linuxserver/smokeping
+    container_name: smokeping
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-US/Pacific}
+    ports:
+      - "8087:80"
+    volumes:
+      - /storage/media/config/smokeping/config:/config
+      - /storage/media/config/smokeping/data:/data
+      # Tracked configuration, laid over the files the image would otherwise generate. Single-file mounts: after editing
+      # one, `docker restart smokeping`.
+      - ./smokeping/Targets:/config/Targets:ro
+      - ./smokeping/Database:/config/Database:ro

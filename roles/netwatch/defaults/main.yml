@@ -1,0 +1,9 @@
+---
+# The role does nothing until the inventory sets netwatch_wifi_ssid (the AT&T gateway's own network name)
+netwatch_wifi_ssid: ""
+netwatch_wifi_psk: ""                             # Vault-encrypt in the inventory
+netwatch_wifi_band: bg                            # 2.4 GHz reaches further than 5 GHz; "a" forces 5 GHz
+netwatch_wifi_route_table: 100
+netwatch_wifi_module: mt7921e                     # Reloaded once so the driver finds newly installed firmware
+netwatch_wifi_firmware_package: firmware-misc-nonfree
+netwatch_wifi_connection_path: /etc/NetworkManager/system-connections/att-probe.nmconnection

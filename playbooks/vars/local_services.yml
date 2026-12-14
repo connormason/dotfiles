@@ -11,3 +11,4 @@ local_services_default:
   - {name: prowlarr, port: 9696}
   - {name: transmission, port: 9091}
   - {name: filebrowser, port: 80}
+  - {name: smokeping, port: 80}

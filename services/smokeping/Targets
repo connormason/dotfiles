@@ -1,0 +1,32 @@
+*** Targets ***
+
+probe = FPing
+
+menu = Top
+title = Home network latency and loss
+remark = Wired path from the NAS. Compare where loss begins: Deco, AT&T box, internet.
+
++ path
+
+menu = Path
+title = Hop by hop
+
+++ deco
+menu = 1 Deco
+title = Deco router
+host = 192.168.68.1
+
+++ att
+menu = 2 AT&T box
+title = AT&T gateway (crosses the attic cable)
+host = 192.168.1.254
+
+++ cloudflare
+menu = 3 Cloudflare
+title = 1.1.1.1
+host = 1.1.1.1
+
+++ google
+menu = 4 Google
+title = 8.8.8.8
+host = 8.8.8.8

@@ -12,6 +12,9 @@ services:
       # Nothing is readable or writable without a token; create the admin user and publisher token once (services/README.md)
       - NTFY_AUTH_DEFAULT_ACCESS=deny-all
       - NTFY_BEHIND_PROXY=true
+      # Instant iOS push. Both come from ~/docker/.env and stay unset unless the inventory sets ntfy_ios_push.
+      - NTFY_BASE_URL
+      - NTFY_UPSTREAM_BASE_URL
     volumes:
       - /storage/media/config/ntfy:/var/lib/ntfy
     ports:
