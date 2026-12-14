@@ -43,7 +43,7 @@ ROUNDS_TO_CHANGE = 2
 
 # Ordered from most local to most remote; an incident keeps the most local verdict it observes
 WIRED_VERDICTS: dict[str, str] = {
-    'local':        'NAS cannot reach the Deco or anything beyond (Deco, switch, or NAS link)',
+    'local':        'NAS cannot reach the Deco or anything beyond (Deco, its AT&T cable, switch, or NAS link)',
     'deco_to_att':  'Deco answers but the AT&T box does not (attic cable, AT&T LAN port, or the AT&T box)',
     'att_upstream': 'AT&T box answers but the internet does not (AT&T line, or Deco to AT&T hand-off)',
     'dns':          'Internet reachable by address but both DNS resolvers fail',
@@ -107,7 +107,8 @@ def conclude(wired: str, wifi: Counter[str]) -> str:
         if usual == 'inet_down':
             return 'Cable path and AT&T internet both failed: suspect the AT&T box or line'
     if (wired == 'local') and (usual == 'ok'):
-        return 'Internet worked over Wi-Fi, so AT&T is fine: suspect the Deco, the switch, or the NAS cable'
+        # A Deco that has lost its uplink can stop answering the LAN too, so its cable to the AT&T box stays a suspect
+        return 'AT&T service is fine (Wi-Fi worked): suspect the Deco, its AT&T cable, switch, or NAS cable'
     if wired == 'att_upstream':
         if usual == 'ok':
             return 'Internet worked over Wi-Fi but not through the Deco: suspect the Deco or IP passthrough'
