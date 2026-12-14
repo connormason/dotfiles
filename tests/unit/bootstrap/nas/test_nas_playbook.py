@@ -43,6 +43,7 @@ def _role_task(role: str, name: str) -> dict[str, Any]:  # Any: heterogeneous, y
     """
     tasks   = yaml.safe_load((ROLES / role / 'tasks' / 'main.yml').read_text(encoding='utf-8'))
     matches = [task for task in tasks if task.get('name') == name]
+
     assert len(matches) == 1, f'expected exactly one task named {name!r}'
     return matches[0]
 
@@ -336,8 +337,18 @@ class TestHaosRole:
         assert 'stdout_lines | default([])' in setup['changed_when']
 
 
-EXPECTED_ORDER = [
-    'debian', 'zfs', 'backup', 'samba', 'netwatch', 'mdns', 'docker', 'tailscale', 'dotfiles', 'haos', 'services',
+EXPECTED_ORDER: list[str] = [
+    'debian',
+    'zfs',
+    'backup',
+    'samba',
+    'netwatch',
+    'mdns',
+    'docker',
+    'tailscale',
+    'dotfiles',
+    'haos',
+    'services',
 ]
 
 
@@ -367,6 +378,7 @@ class TestPlaybookOrder:
         """
         play = yaml.safe_load(PLAYBOOK.read_text(encoding='utf-8'))[0]
         task = next(task for task in play['tasks'] if task.get('name') == 'Update apt package index')
+
         assert 'always' in task['tags']
         assert task['ansible.builtin.apt']['cache_valid_time'] == 86400
 

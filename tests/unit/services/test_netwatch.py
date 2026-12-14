@@ -17,12 +17,18 @@ ALL_UP    = dict.fromkeys(netwatch.WIRED_FIELDS, 1.0)
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
 def _render_connection(psk: str) -> str:
     """
     Render the role's NetworkManager keyfile with plain Jinja
     """
     path     = REPO_ROOT / 'roles' / 'netwatch' / 'templates' / 'att-probe.nmconnection.j2'
     template = jinja2.Template(path.read_text(encoding='utf-8'), undefined=jinja2.StrictUndefined)
+
     return template.render(
         netwatch_wifi_iface='wlan0',
         netwatch_wifi_ssid='gateway',
@@ -30,6 +36,11 @@ def _render_connection(psk: str) -> str:
         netwatch_wifi_band='bg',
         netwatch_wifi_route_table=100,
     )
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestWifiConnection:
@@ -63,8 +74,8 @@ class TestProbeRound:
         """
         The ISP gateway is probed only once the AT&T box has reported it
         """
-        monkeypatch.setattr(netwatch, 'ping', lambda _host, _iface: 1.0)
-        monkeypatch.setattr(netwatch, 'dns', lambda _server, _iface: 1.0)
+        monkeypatch.setattr(netwatch, 'ping',       lambda _host,   _iface: 1.0)
+        monkeypatch.setattr(netwatch, 'dns',        lambda _server, _iface: 1.0)
         monkeypatch.setattr(netwatch, 'wifi_iface', lambda: None)
 
         with ThreadPoolExecutor() as pool:
@@ -78,14 +89,14 @@ class TestClassifyWired:
     @pytest.mark.parametrize(
         ('down', 'expected'),
         [
-            ((),                                        'ok'),
-            (('att',),                                  'ok'),
-            (('inet1',),                                'ok'),
-            (('dns_deco',),                             'ok'),
-            (('dns_deco', 'dns_public'),                'dns'),
-            (('inet1', 'inet2'),                        'att_upstream'),
-            (('inet1', 'inet2', 'att'),                 'deco_to_att'),
-            (('inet1', 'inet2', 'att', 'deco'),         'local'),
+            ((),                                'ok'),
+            (('att',),                          'ok'),
+            (('inet1',),                        'ok'),
+            (('dns_deco',),                     'ok'),
+            (('dns_deco', 'dns_public'),        'dns'),
+            (('inet1', 'inet2'),                'att_upstream'),
+            (('inet1', 'inet2', 'att'),         'deco_to_att'),
+            (('inet1', 'inet2', 'att', 'deco'), 'local'),
         ],
     )
     def test_verdict(self, down: tuple[str, ...], expected: str) -> None:
@@ -102,10 +113,10 @@ class TestClassifyWifi:
     @pytest.mark.parametrize(
         ('results', 'expected'),
         [
-            ({},                                                          'absent'),
-            ({'wifi_att': None, 'wifi_inet1': None, 'wifi_inet2': None},  'link_down'),
-            ({'wifi_att': 2.0,  'wifi_inet1': None, 'wifi_inet2': None},  'inet_down'),
-            ({'wifi_att': 2.0,  'wifi_inet1': 9.0,  'wifi_inet2': None},  'ok'),
+            ({},                                                         'absent'),
+            ({'wifi_att': None, 'wifi_inet1': None, 'wifi_inet2': None}, 'link_down'),
+            ({'wifi_att': 2.0,  'wifi_inet1': None, 'wifi_inet2': None}, 'inet_down'),
+            ({'wifi_att': 2.0,  'wifi_inet1': 9.0,  'wifi_inet2': None}, 'ok'),
         ],
     )
     def test_verdict(self, results: dict[str, float | None], expected: str) -> None:
@@ -125,7 +136,7 @@ class TestIncidentTracker:
         """
         tracker = netwatch.IncidentTracker()
         assert tracker.update('t0', 'att_upstream', 'ok') is None
-        assert tracker.update('t1', 'ok', 'ok') is None
+        assert tracker.update('t1', 'ok',           'ok') is None
         assert tracker.update('t2', 'att_upstream', 'ok') is None
 
     def test_open_and_close(self) -> None:
@@ -134,12 +145,15 @@ class TestIncidentTracker:
         """
         tracker = netwatch.IncidentTracker()
         tracker.update('t0', 'att_upstream', 'ok')
+
         opened = tracker.update('t1', 'deco_to_att', 'ok')
         assert opened is not None
         assert opened[0] == 'open'
         assert tracker.update('t2', 'ok', 'ok') is None
+
         closed = tracker.update('t3', 'ok', 'ok')
         assert closed is not None
+
         kind, incident = closed
         assert (kind, incident['start'], incident['end'], incident['wired']) == ('close', 't0', 't2', 'deco_to_att')
         assert 'attic cable' in incident['conclusion']
@@ -188,8 +202,11 @@ class TestParsing:
         """
         The first matching row wins, so IPv4 counters are not overwritten by IPv6
         """
-        page = ('<table><tr><th>Receive Errors</th><td>\n3 </td></tr>'
-                '<tr><th>Receive Errors</th><td>9</td></tr></table>')
+        page = (
+            '<table><tr><th>Receive Errors</th><td>\n3 </td></tr>'
+            '<tr><th>Receive Errors</th><td>9</td></tr></table>'
+        )
         rows = netwatch.parse_tables(page)
+
         assert netwatch.first_value(rows, 'Receive Errors') == '3'
-        assert netwatch.first_value(rows, 'Missing') == ''
+        assert netwatch.first_value(rows, 'Missing')        == ''

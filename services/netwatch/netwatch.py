@@ -31,30 +31,32 @@ if TYPE_CHECKING:
 # Configuration
 # ==================================================================================================
 
-DECO = os.environ.get('DECO_IP', '192.168.68.1')
-ATT = os.environ.get('ATT_IP', '192.168.1.254')
-INET = ('1.1.1.1', '8.8.8.8')
-WIRED_IFACE = os.environ.get('WIRED_IFACE', 'br0')
-WIRED_PHY = os.environ.get('WIRED_PHY', 'enp42s0')
-DATA_DIR = Path(os.environ.get('DATA_DIR', '/data'))
-INTERVAL = float(os.environ.get('INTERVAL', '5'))
-GATEWAY_EVERY = float(os.environ.get('GATEWAY_EVERY', '60'))
+DECO             = os.environ.get('DECO_IP', '192.168.68.1')
+ATT              = os.environ.get('ATT_IP', '192.168.1.254')
+INET             = ('1.1.1.1', '8.8.8.8')
+WIRED_IFACE      = os.environ.get('WIRED_IFACE', 'br0')
+WIRED_PHY        = os.environ.get('WIRED_PHY', 'enp42s0')
+DATA_DIR         = Path(os.environ.get('DATA_DIR', '/data'))
+INTERVAL         = float(os.environ.get('INTERVAL', '5'))
+GATEWAY_EVERY    = float(os.environ.get('GATEWAY_EVERY', '60'))
 ROUNDS_TO_CHANGE = 2
 
 # Ordered from most local to most remote; an incident keeps the most local verdict it observes
-WIRED_VERDICTS = {
-    'local':         'NAS cannot reach the Deco or anything beyond (Deco, switch, or NAS link)',
-    'deco_to_att':   'Deco answers but the AT&T box does not (attic cable, AT&T LAN port, or the AT&T box)',
-    'att_upstream':  'AT&T box answers but the internet does not (AT&T line, or Deco to AT&T hand-off)',
-    'dns':           'Internet reachable by address but both DNS resolvers fail',
+WIRED_VERDICTS: dict[str, str] = {
+    'local':        'NAS cannot reach the Deco or anything beyond (Deco, switch, or NAS link)',
+    'deco_to_att':  'Deco answers but the AT&T box does not (attic cable, AT&T LAN port, or the AT&T box)',
+    'att_upstream': 'AT&T box answers but the internet does not (AT&T line, or Deco to AT&T hand-off)',
+    'dns':          'Internet reachable by address but both DNS resolvers fail',
 }
-WIFI_FIELDS = ('wifi_att', 'wifi_inet1', 'wifi_inet2', 'wifi_dns')
+
+WIFI_FIELDS  = ('wifi_att', 'wifi_inet1', 'wifi_inet2', 'wifi_dns')
 WIRED_FIELDS = ('deco', 'att', 'isp', 'inet1', 'inet2', 'dns_deco', 'dns_public')
 
 
 # ==================================================================================================
 # Classification
 # ==================================================================================================
+
 
 def classify_wired(r: dict[str, float | None]) -> str:
     """
@@ -63,11 +65,11 @@ def classify_wired(r: dict[str, float | None]) -> str:
     :param r: probe name to round-trip milliseconds, or None on failure
     :return: 'ok' or a key of WIRED_VERDICTS
     """
-    if r['inet1'] is None and r['inet2'] is None:
+    if (r['inet1'] is None) and (r['inet2'] is None):
         if r['att'] is not None:
             return 'att_upstream'
         return 'deco_to_att' if r['deco'] is not None else 'local'
-    if r['dns_deco'] is None and r['dns_public'] is None:
+    if (r['dns_deco'] is None) and (r['dns_public'] is None):
         return 'dns'
     return 'ok'
 
@@ -83,7 +85,7 @@ def classify_wifi(r: dict[str, float | None]) -> str:
         return 'absent'
     if r['wifi_att'] is None:
         return 'link_down'
-    if r['wifi_inet1'] is None and r['wifi_inet2'] is None:
+    if (r['wifi_inet1'] is None) and (r['wifi_inet2'] is None):
         return 'inet_down'
     return 'ok'
 
@@ -104,7 +106,7 @@ def conclude(wired: str, wifi: Counter[str]) -> str:
             return 'AT&T box unreachable by cable AND Wi-Fi: suspect the AT&T box (or weak Wi-Fi signal)'
         if usual == 'inet_down':
             return 'Cable path and AT&T internet both failed: suspect the AT&T box or line'
-    if wired == 'local' and usual == 'ok':
+    if (wired == 'local') and (usual == 'ok'):
         return 'Internet worked over Wi-Fi, so AT&T is fine: suspect the Deco, the switch, or the NAS cable'
     if wired == 'att_upstream':
         if usual == 'ok':
@@ -119,9 +121,9 @@ class IncidentTracker:
     Turns a stream of per-round verdicts into incidents, ignoring single blips
     """
     def __init__(self) -> None:
-        self.current: dict[str, Any] | None = None
-        self._bad: list[tuple[str, str, str]] = []
-        self._good = 0
+        self.current: dict[str, Any] | None      = None
+        self._bad:    list[tuple[str, str, str]] = []
+        self._good                               = 0
 
     def update(self, when: str, wired: str, wifi: str) -> tuple[str, dict[str, Any]] | None:
         """
@@ -136,9 +138,11 @@ class IncidentTracker:
             if wired == 'ok':
                 self._bad.clear()
                 return None
+
             self._bad.append((when, wired, wifi))
             if len(self._bad) < ROUNDS_TO_CHANGE:
                 return None
+
             self.current = {
                 'start':  self._bad[0][0],
                 'end':    None,
@@ -148,6 +152,7 @@ class IncidentTracker:
             }
             for _, seen_wired, seen_wifi in self._bad:
                 self._add(self.current, seen_wired, seen_wifi)
+
             self._bad.clear()
             return 'open', self.current
 
@@ -155,11 +160,13 @@ class IncidentTracker:
             self._good = 0
             self._add(self.current, wired, wifi)
             return None
+
         self._good += 1
         if self._good == 1:
             self.current['end'] = when
         if self._good < ROUNDS_TO_CHANGE:
             return None
+
         done, self.current, self._good = self.current, None, 0
         done['conclusion'] = conclude(done['wired'], done['wifi'])
         return 'close', done
@@ -169,12 +176,13 @@ class IncidentTracker:
         order = list(WIRED_VERDICTS)
         incident['wired'] = min(incident['wired'], wired, key=order.index)
         incident['rounds'][wired] += 1
-        incident['wifi'][wifi] += 1
+        incident['wifi'][wifi]    += 1
 
 
 # ==================================================================================================
 # Probes
 # ==================================================================================================
+
 
 def wifi_iface() -> str | None:
     """
@@ -196,12 +204,18 @@ def ping(host: str, iface: str) -> float | None:
     :return: round-trip milliseconds, or None on failure
     """
     try:
-        out = subprocess.run(['ping', '-n', '-c', '1', '-W', '2', '-I', iface, host],
-                             capture_output=True, text=True, timeout=4, check=False)
+        out = subprocess.run(
+            ['ping', '-n', '-c', '1', '-W', '2', '-I', iface, host],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            check=False,
+        )
     except subprocess.TimeoutExpired:
         return None
-    match = re.search(r'time=([\d.]+) ms', out.stdout)
-    return float(match.group(1)) if out.returncode == 0 and match else None
+    else:
+        match = re.search(r'time=([\d.]+) ms', out.stdout)
+        return float(match.group(1)) if out.returncode == 0 and match else None
 
 
 def dns(server: str, iface: str, name: str = 'example.com') -> float | None:
@@ -213,22 +227,25 @@ def dns(server: str, iface: str, name: str = 'example.com') -> float | None:
     :param name: hostname to query
     :return: round-trip milliseconds, or None on failure
     """
-    ident = secrets.randbelow(65536)
+    ident  = secrets.randbelow(65536)
     labels = b''.join(bytes([len(p)]) + p.encode() for p in name.split('.'))
-    query = struct.pack('>HHHHHH', ident, 0x0100, 1, 0, 0, 0) + labels + b'\x00' + struct.pack('>HH', 1, 1)
+    query  = struct.pack('>HHHHHH', ident, 0x0100, 1, 0, 0, 0) + labels + b'\x00' + struct.pack('>HH', 1, 1)
+
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())      # type: ignore[attr-defined]
             sock.settimeout(2)
+
             start = time.monotonic()
             sock.sendto(query, (server, 53))
             reply = sock.recv(512)
     except OSError:
         return None
-    got, flags, _, answers = struct.unpack('>HHHH', reply[:8])
-    if got != ident or flags & 0x000F or not answers:
-        return None
-    return round((time.monotonic() - start) * 1000, 1)
+    else:
+        got, flags, _, answers = struct.unpack('>HHHH', reply[:8])
+        if (got != ident) or (flags & 0x000F) or (not answers):
+            return None
+        return round((time.monotonic() - start) * 1000, 1)
 
 
 def probe_round(pool: ThreadPoolExecutor, isp: str) -> dict[str, float | None]:
@@ -240,22 +257,23 @@ def probe_round(pool: ThreadPoolExecutor, isp: str) -> dict[str, float | None]:
     :return: probe name to round-trip milliseconds, or None on failure
     """
     jobs: dict[str, tuple[Callable[[str, str], float | None], str, str]] = {
-        'deco':       (ping, DECO, WIRED_IFACE),
-        'att':        (ping, ATT, WIRED_IFACE),
+        'deco':       (ping, DECO,    WIRED_IFACE),
+        'att':        (ping, ATT,     WIRED_IFACE),
         'inet1':      (ping, INET[0], WIRED_IFACE),
         'inet2':      (ping, INET[1], WIRED_IFACE),
-        'dns_deco':   (dns, DECO, WIRED_IFACE),
-        'dns_public': (dns, INET[0], WIRED_IFACE),
+        'dns_deco':   (dns,  DECO,    WIRED_IFACE),
+        'dns_public': (dns,  INET[0], WIRED_IFACE),
     }
     if isp:
         jobs['isp'] = (ping, isp, WIRED_IFACE)
     if wlan := wifi_iface():
         jobs.update({
-            'wifi_att':   (ping, ATT, wlan),
+            'wifi_att':   (ping, ATT,     wlan),
             'wifi_inet1': (ping, INET[0], wlan),
             'wifi_inet2': (ping, INET[1], wlan),
-            'wifi_dns':   (dns, INET[0], wlan),
+            'wifi_dns':   (dns,  INET[0], wlan),
         })
+
     futures = {key: pool.submit(func, host, iface) for key, (func, host, iface) in jobs.items()}
     return {key: future.result() for key, future in futures.items()}
 
@@ -264,6 +282,7 @@ def probe_round(pool: ThreadPoolExecutor, isp: str) -> dict[str, float | None]:
 # AT&T gateway status
 # ==================================================================================================
 
+
 def parse_tables(page: str) -> list[list[str]]:
     """
     Extract table rows from a gateway status page
@@ -271,7 +290,7 @@ def parse_tables(page: str) -> list[list[str]]:
     :param page: raw HTML
     :return: rows of stripped cell text
     """
-    rows = []
+    rows: list[list[str]] = []
     for row in re.findall(r'(?is)<tr[^>]*>(.*?)</tr>', page):
         cells = re.findall(r'(?is)<t[hd][^>]*>(.*?)</t[hd]>', row)
         rows.append([' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', c)).split()) for c in cells])
@@ -296,7 +315,7 @@ class _BoundConnection(http.client.HTTPConnection):
 
     def connect(self) -> None:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.iface.encode())
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.iface.encode())    # type: ignore[attr-defined]
         self.sock.settimeout(self.timeout)
         self.sock.connect((self.host, self.port))
 
@@ -311,6 +330,7 @@ def fetch_page(page: str) -> tuple[str, str] | None:
     for path, iface in (('wired', WIRED_IFACE), ('wifi', wifi_iface())):
         if iface is None:
             continue
+
         conn = _BoundConnection(ATT, iface)
         try:
             conn.request('GET', f'/cgi-bin/{page}.ha')
@@ -321,6 +341,7 @@ def fetch_page(page: str) -> tuple[str, str] | None:
             continue
         finally:
             conn.close()
+
     return None
 
 
@@ -341,7 +362,7 @@ def parse_rx_dbm(page: str) -> str:
     :param page: raw HTML
     :return: power in dBm (the page reports tenths), or an empty string if absent
     """
-    text = html.unescape(re.sub(r'<[^>]+>', ' ', page))
+    text  = html.unescape(re.sub(r'<[^>]+>', ' ', page))
     match = re.search(r'Rx Power\s+Currently\s+(-?\d+)', text)
     return str(int(match[1]) / 10) if match else ''
 
@@ -366,21 +387,29 @@ def gateway_snapshot() -> dict[str, str]:
         )
     if result := fetch_page('lanstatistics'):
         rows = parse_tables(result[0])
-        for key, label in (('lan_tx_errors', 'Transmit Errors'), ('lan_tx_discards', 'Transmit Discards'),
-                           ('lan_rx_errors', 'Receive Errors'), ('lan_rx_discards', 'Receive Discards')):
+        for key, label in (
+            ('lan_tx_errors',   'Transmit Errors'),
+            ('lan_tx_discards', 'Transmit Discards'),
+            ('lan_rx_errors',   'Receive Errors'),
+            ('lan_rx_discards', 'Receive Discards'),
+        ):
             snap[key] = first_value(rows, label)
+
     if result := fetch_page('fiberstat'):
         snap['rx_dbm'] = parse_rx_dbm(result[0])
+
     try:
         snap['nas_link_changes'] = Path(f'/sys/class/net/{WIRED_PHY}/carrier_changes').read_text().strip()
     except OSError:
         snap['nas_link_changes'] = ''
+
     return snap
 
 
 # ==================================================================================================
 # Recording
 # ==================================================================================================
+
 
 def append_csv(path: Path, fields: list[str], row: dict[str, Any]) -> None:
     """
@@ -418,8 +447,9 @@ def notify(message: str) -> None:
     url, token = os.environ.get('NTFY_URL'), os.environ.get('NTFY_TOKEN')
     if not url or not token:
         return
-    headers = {'Authorization': f'Bearer {token}', 'Title': 'netwatch'}
-    # S310: the URL is this service's own configuration (env.j2), never outside input
+
+    headers: dict[str, str] = {'Authorization': f'Bearer {token}', 'Title': 'netwatch'}
+
     request = urllib.request.Request(url, data=message.encode(), headers=headers)  # noqa: S310
     try:
         urllib.request.urlopen(request, timeout=5).close()  # noqa: S310
@@ -444,27 +474,34 @@ def run() -> None:
     """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     tracker, last_gateway, isp = IncidentTracker(), 0.0, ''
-    sample_fields = ['time', 'wired', 'wifi', *WIRED_FIELDS, *WIFI_FIELDS]
-    gateway_fields = ['time', 'event', 'reached_via', 'uptime', 'broadband', 'pon', 'wan_ip', 'rx_dbm',
-                      'wan_rx_errors', 'lan_tx_errors', 'lan_tx_discards', 'lan_rx_errors', 'lan_rx_discards',
-                      'nas_link_changes']
+
+    sample_fields  = ['time', 'wired', 'wifi', *WIRED_FIELDS, *WIFI_FIELDS]
+    gateway_fields = [
+        'time', 'event', 'reached_via', 'uptime', 'broadband', 'pon', 'wan_ip', 'rx_dbm',
+        'wan_rx_errors', 'lan_tx_errors', 'lan_tx_discards', 'lan_rx_errors', 'lan_rx_discards', 'nas_link_changes',
+    ]
+
     # Gateway pages can take many seconds, so they are read on their own thread and never delay probing
     with ThreadPoolExecutor(max_workers=16) as pool, ThreadPoolExecutor(max_workers=1) as scraper:
         upstream = scraper.submit(isp_gateway)
         while True:
             started = time.monotonic()
-            now = datetime.now().astimezone().isoformat(timespec='seconds')
-            if not isp and upstream.done():
+            now     = datetime.now().astimezone().isoformat(timespec='seconds')
+            if (not isp) and upstream.done():
                 isp = upstream.result()
                 if not isp:
                     upstream = scraper.submit(isp_gateway)
-            results = probe_round(pool, isp)
+
+            results     = probe_round(pool, isp)
             wired, wifi = classify_wired(results), classify_wifi(results)
-            append_csv(DATA_DIR / f'samples-{now[:10]}.csv', sample_fields,
-                       {'time': now, 'wired': wired, 'wifi': wifi, **results})
+            append_csv(
+                DATA_DIR / f'samples-{now[:10]}.csv',
+                sample_fields,
+                {'time': now, 'wired': wired, 'wifi': wifi, **results},
+            )
 
             event = tracker.update(now, wired, wifi)
-            if event or started - last_gateway >= GATEWAY_EVERY:
+            if event or (started - last_gateway >= GATEWAY_EVERY):
                 kind = event[0] if event else 'periodic'
                 scraper.submit(record_gateway, now, kind, gateway_fields)
                 last_gateway = started
@@ -474,6 +511,7 @@ def run() -> None:
                 print(f'{kind}: {json.dumps(incident)}', flush=True)
                 if kind == 'close':
                     notify(f'Outage {incident["start"]} to {incident["end"]}: {incident["conclusion"]}')
+
             time.sleep(max(0.0, INTERVAL - (time.monotonic() - started)))
 
 
@@ -481,15 +519,16 @@ def report() -> None:
     """
     Print every recorded incident
     """
-    path = DATA_DIR / 'incidents.jsonl'
+    path    = DATA_DIR / 'incidents.jsonl'
     records = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-    closed = {r['start']: r for r in records if r['event'] == 'close'}
+    closed  = {r['start']: r for r in records if r['event'] == 'close'}
+
     opened = [r for r in records if r['event'] == 'open']
     if not opened:
         print('No incidents recorded.')
+
     for record in opened:
-        done = closed.get(record['start'])
-        if done:
+        if done := closed.get(record['start']):
             # Recomputed from the tallies, so a corrected rule also applies to outages already recorded
             conclusion = conclude(done['wired'], Counter(done['wifi']))
             print(f'{done["start"]} -> {done["end"]}  [{done["wired"]}]  {conclusion}')
