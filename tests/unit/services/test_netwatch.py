@@ -171,9 +171,11 @@ class TestConclude:
 
     def test_deco_unreachable_but_wifi_fine_clears_att(self) -> None:
         """
-        Working Wi-Fi during a local outage rules AT&T out
+        Working Wi-Fi during a local outage rules AT&T's service out, but not the Deco's cable to the AT&T box
         """
-        assert 'AT&T is fine' in netwatch.conclude('local', Counter(ok=4))
+        conclusion = netwatch.conclude('local', Counter(ok=4))
+        assert 'AT&T service is fine' in conclusion
+        assert 'its AT&T cable'       in conclusion
 
     def test_without_wifi(self) -> None:
         """
