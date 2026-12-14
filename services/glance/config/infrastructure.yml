@@ -55,6 +55,10 @@
               url: http://filebrowser.local
               check-url: http://filebrowser:80
               icon: di:filebrowser
+            - title: SmokePing
+              url: http://smokeping.local
+              check-url: http://smokeping:80/smokeping/
+              icon: di:smokeping
             - title: FlareSolverr
               url: http://flaresolverr:8191/health
               icon: di:flaresolverr

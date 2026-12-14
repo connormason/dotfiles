@@ -1,0 +1,30 @@
+---
+services:
+  netwatch:
+    # deploy.sh runs compose with --project-directory ~/docker, so build and env_file paths are relative to that
+    # directory (the rsync puts this service's files in ~/docker/netwatch/).
+    build:
+      context: netwatch
+    image: nas-netwatch:local
+    # `deploy.sh` runs a plain `up -d`; without this an existing image would never pick up a code change.
+    pull_policy: build
+    container_name: netwatch
+    restart: unless-stopped
+    # Probes must leave through named host interfaces (br0 and the Wi-Fi adapter), which only host networking exposes
+    network_mode: host
+    user: "1000:1000"
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    env_file:
+      - netwatch/.env
+    environment:
+      - DECO_IP=192.168.68.1
+      - ATT_IP=192.168.1.254
+      - WIRED_IFACE=br0
+      - WIRED_PHY=enp42s0
+    volumes:
+      - netwatch_data:/data
+      - /etc/localtime:/etc/localtime:ro
+
+volumes:
+  netwatch_data: {}

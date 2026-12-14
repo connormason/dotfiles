@@ -336,7 +336,9 @@ class TestHaosRole:
         assert 'stdout_lines | default([])' in setup['changed_when']
 
 
-EXPECTED_ORDER = ['debian', 'zfs', 'backup', 'samba', 'mdns', 'docker', 'tailscale', 'dotfiles', 'haos', 'services']
+EXPECTED_ORDER = [
+    'debian', 'zfs', 'backup', 'samba', 'netwatch', 'mdns', 'docker', 'tailscale', 'dotfiles', 'haos', 'services',
+]
 
 
 class TestPlaybookOrder:

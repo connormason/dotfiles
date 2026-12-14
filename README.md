@@ -407,6 +407,7 @@ dotfiles/
 │   ├── zfs/                                # ZFS installation
 │   ├── backup/                             # Nightly restic backup to Backblaze B2
 │   ├── samba/                              # File sharing
+│   ├── netwatch/                           # Wi-Fi link for the outage logger
 │   ├── mdns/                               # Avahi hostnames (<name>.local) for the web UIs
 │   ├── docker/                             # Docker Engine, ~/docker skeleton, deploy.sh
 │   ├── tailscale/                          # Tailscale VPN, HTTPS certificates, Caddyfile

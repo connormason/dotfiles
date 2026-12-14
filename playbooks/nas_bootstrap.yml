@@ -71,6 +71,15 @@
         - samba
         - configfile
 
+    # Probe-only Wi-Fi link to the AT&T gateway for the netwatch outage logger. Inert until netwatch_wifi_ssid is set.
+    - name: Configure the outage logger's Wi-Fi link
+      ansible.builtin.include_role:
+        name: roles/netwatch
+        apply:
+          tags: netwatch
+      tags:
+        - netwatch
+
     # mDNS: Avahi plus a publisher for the <name>.local hostnames of the web UIs (Caddy's http:// sites route them)
     - name: Publish the .local hostnames
       ansible.builtin.include_role:

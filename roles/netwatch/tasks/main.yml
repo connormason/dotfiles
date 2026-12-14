@@ -1,0 +1,75 @@
+---
+- name: Set up the Wi-Fi probe link
+  when: netwatch_wifi_ssid | length > 0
+  block:
+    - name: Require a usable Wi-Fi passphrase
+      ansible.builtin.assert:
+        that:
+          - netwatch_wifi_psk | length >= 8
+          - netwatch_wifi_psk is not search('[\r\n]')
+          - netwatch_wifi_ssid is not search('[\r\n]')
+        fail_msg: netwatch_wifi_psk must be a single line of 8 or more characters, and netwatch_wifi_ssid a single line
+        quiet: true
+      no_log: true
+
+    - name: Install the Wi-Fi firmware
+      become: true
+      ansible.builtin.apt:
+        name: "{{ netwatch_wifi_firmware_package }}"
+        state: present
+
+    - name: Look for a wireless interface
+      ansible.builtin.shell: |
+        for dir in /sys/class/net/*/wireless; do
+            if [ -d "$dir" ]; then basename "$(dirname "$dir")"; fi
+        done
+      register: netwatch_wireless
+      changed_when: false
+      check_mode: false
+
+    # A driver that started without firmware creates no interface until it is loaded again
+    - name: Reload the Wi-Fi driver
+      when: netwatch_wireless.stdout_lines | length == 0
+      become: true
+      ansible.builtin.shell: |
+        modprobe -r {{ netwatch_wifi_module | quote }}
+        modprobe {{ netwatch_wifi_module | quote }}
+        for _ in $(seq 20); do
+            ls -d /sys/class/net/*/wireless >/dev/null 2>&1 && break
+            sleep 1
+        done
+        for dir in /sys/class/net/*/wireless; do
+            if [ -d "$dir" ]; then basename "$(dirname "$dir")"; fi
+        done
+      register: netwatch_reloaded
+      changed_when: true
+
+    - name: Record the wireless interface name
+      ansible.builtin.set_fact:
+        netwatch_wifi_iface: >-
+          {{ (netwatch_wireless.stdout_lines + (netwatch_reloaded.stdout_lines | default([]))) | first | default('') }}
+
+    - name: Require a wireless interface
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - netwatch_wifi_iface | length > 0
+        fail_msg: No wireless interface appeared after loading the firmware; reboot the host and run this role again
+        quiet: true
+
+    # diff is off and no_log on so the passphrase never reaches the console
+    - name: Configure the Wi-Fi probe connection
+      when: netwatch_wifi_iface | length > 0
+      become: true
+      ansible.builtin.template:
+        src: att-probe.nmconnection.j2
+        dest: "{{ netwatch_wifi_connection_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true
+      notify: Apply the Wi-Fi probe connection
+
+    - name: Apply the connection now
+      ansible.builtin.meta: flush_handlers

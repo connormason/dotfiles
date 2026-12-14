@@ -1,0 +1,14 @@
+---
+- name: Reload NetworkManager connections
+  become: true
+  ansible.builtin.command: nmcli connection reload
+  changed_when: true
+  listen: Apply the Wi-Fi probe connection
+
+# Not fatal: the link is a diagnostic extra, and NetworkManager keeps retrying a weak one on its own
+- name: Activate the Wi-Fi probe connection
+  become: true
+  ansible.builtin.command: nmcli connection up att-probe
+  changed_when: true
+  failed_when: false
+  listen: Apply the Wi-Fi probe connection

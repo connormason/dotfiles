@@ -50,15 +50,17 @@ The playbook:
 04. **backup** - nightly restic backup of a ZFS snapshot to Backblaze B2; inert until `backup_b2_bucket` is set. Tags:
     `backup`
 05. **samba** - file sharing via SMB/CIFS. Tags: `samba`, `configfile`
-06. **mdns** - Avahi and a publisher for the `<name>.local` hostnames of the web UIs. Tags: `mdns`
-07. **docker** - Docker Engine and compose plugin, docker-group membership, the `~/docker` skeleton and shared `.env`,
+06. **netwatch** - Wi-Fi link to the AT&T gateway for the outage logger; inert until `netwatch_wifi_ssid` is set. Tags:
+    `netwatch`
+07. **mdns** - Avahi and a publisher for the `<name>.local` hostnames of the web UIs. Tags: `mdns`
+08. **docker** - Docker Engine and compose plugin, docker-group membership, the `~/docker` skeleton and shared `.env`,
     and `deploy.sh`; the stack itself is the `services` step. Tags: `docker`, `configfile`
-08. **tailscale** - Tailscale install and configuration, HTTPS certificates, and the Caddyfile Caddy reads. Tags:
+09. **tailscale** - Tailscale install and configuration, HTTPS certificates, and the Caddyfile Caddy reads. Tags:
     `tailscale`
-09. **dotfiles** - hands `$HOME` to the stow engine (clone, `profiles/nas` overlay, login shell, `bootstrap.sh`). Tags:
+10. **dotfiles** - hands `$HOME` to the stow engine (clone, `profiles/nas` overlay, login shell, `bootstrap.sh`). Tags:
     `dotfiles`
-10. **haos** - Home Assistant OS VM via `vms/haos/setup.sh`. Tags: `haos`
-11. **services** - Compose sync, per-service secrets, deploy. Tags: `services`, `secrets`
+11. **haos** - Home Assistant OS VM via `vms/haos/setup.sh`. Tags: `haos`
+12. **services** - Compose sync, per-service secrets, deploy. Tags: `services`, `secrets`
 
 The tags listed are the ones on the role's include; [Tags](#tags) explains what each reaches.
 
