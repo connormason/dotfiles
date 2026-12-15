@@ -31,6 +31,33 @@ _NO_BREW = 'ensure_brew_on_path() { return 0; }\n'
 ABSENT = '<absent>'
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def content(path: Path) -> str:
+    """
+    Read a file, or return the absent marker
+    """
+    try:
+        return path.read_text(encoding='utf-8').strip()
+    except OSError:
+        return ABSENT
+
+
+def is_link(path: Path) -> str:
+    """
+    Describe whether a path is a symlink or a real directory
+    """
+    return 'link' if path.is_symlink() else 'real'
+
+
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
+
+
 class Rig(NamedTuple):
     """
     A throwaway HOME plus a copy of the rollback script inside a fake base repo with one registered overlay
@@ -79,23 +106,6 @@ class Rig(NamedTuple):
         return f'{content(self.home / ".zshrc")}|{content(self.home / ".zshrc.local")}'
 
 
-def content(path: Path) -> str:
-    """
-    Read a file, or return the absent marker
-    """
-    try:
-        return path.read_text(encoding='utf-8').strip()
-    except OSError:
-        return ABSENT
-
-
-def is_link(path: Path) -> str:
-    """
-    Describe whether a path is a symlink or a real directory
-    """
-    return 'link' if path.is_symlink() else 'real'
-
-
 @pytest.fixture
 def rig(tmp_path: Path, shell: str) -> Rig:
     """
@@ -135,8 +145,14 @@ def rig(tmp_path: Path, shell: str) -> Rig:
     result.render_targets('.zshrc')
     result.stow(repo, 'shell')
     result.stow(overlay, 'extras')
+
     assert result.state() == 'base|extra'
     return result
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestValidation:
@@ -193,6 +209,7 @@ class TestValidation:
         """
         Path(rig.env['DOTFILES_OVERLAYS_FILE']).write_text('/nonexistent/overlay\n', encoding='utf-8')
         result = rig.run('--help')
+
         assert result.returncode == 0
         assert 'Usage: rollback.sh' in result.stdout
 
@@ -202,6 +219,7 @@ class TestValidation:
         """
         Path(rig.env['DOTFILES_OVERLAYS_FILE']).write_text('/nonexistent/overlay\n', encoding='utf-8')
         result = rig.run('--unstow', 'shell')
+
         assert result.returncode != 0
         assert 'overlay not found' in result.stderr
         assert rig.state() == 'base|extra'
@@ -235,21 +253,26 @@ class TestUnstow:
         """
         shim = tmp_path / 'shim'
         shim.mkdir()
+
         real = shutil.which('stow')
         (shim / 'stow').write_text(
             f'#!/bin/sh\ncase " $* " in *" extras "*) exit 1 ;; esac\nexec {real} "$@"\n',
             encoding='utf-8',
         )
         (shim / 'stow').chmod(0o755)
-        # The shim directory leads PATH, so it wins whatever Homebrew prefix lib.sh appends
-        env = {**rig.env, 'PATH': f'{shim}{os.pathsep}{rig.env["PATH"]}'}
 
-        result = rig.run('--unstow', 'shell', '--unstow', 'extras', env=env)
+        result = rig.run(
+            '--unstow', 'shell', '--unstow', 'extras',
+            # The shim directory leads PATH, so it wins whatever Homebrew prefix lib.sh appends
+            env={**rig.env, 'PATH': f'{shim}{os.pathsep}{rig.env["PATH"]}'},
+        )
         assert result.returncode != 0
+
         assert 'rollback incomplete: unstow extras failed' in result.stderr
-        assert 'already unstowed: shell' in result.stderr
-        assert 'not yet unstowed: extras' in result.stderr
-        assert '--unstow shell --unstow extras' in result.stderr
+        assert 'already unstowed: shell'                   in result.stderr
+        assert 'not yet unstowed: extras'                  in result.stderr
+        assert '--unstow shell --unstow extras'            in result.stderr
+
         assert rig.state() == f'{ABSENT}|extra'
 
     def test_no_folding_directory_is_pruned(self, rig: Rig) -> None:
@@ -273,7 +296,7 @@ class TestUnstow:
         result = rig.run('--unstow', 'foldpkg')
         assert result.returncode == 0, result.stderr
         assert content(rig.home / '.foldcfg' / 'foreign') == 'foreign'
-        assert content(rig.home / '.foldcfg' / 'rc') == ABSENT
+        assert content(rig.home / '.foldcfg' / 'rc')      == ABSENT
 
     def test_prune_leaves_a_symlinked_directory_alone(self, rig: Rig, tmp_path: Path) -> None:
         """
@@ -310,8 +333,10 @@ class TestUnrender:
         Replace the stowed .zshrc with a rendered regular file and add a second rendered target
         """
         rig.render_targets('.zshrc', '.rendered2')
+
         stow_dir = str(rig.repo / 'stow')
         subprocess.run(['stow', '-D', '-d', stow_dir, '-t', str(rig.home), 'shell'], check=True, env=rig.env)
+
         (rig.home / '.zshrc').write_text('rendered\n', encoding='utf-8')
         (rig.home / '.rendered2').write_text('second\n', encoding='utf-8')
 
@@ -330,10 +355,11 @@ class TestUnrender:
 
         result = rig.run('--unrender')
         assert result.returncode == 0, result.stderr
-        assert content(rig.home / '.zshrc') == ABSENT
+        assert content(rig.home / '.zshrc')     == ABSENT
         assert content(rig.home / '.rendered2') == ABSENT
+
         [backup] = self._backups(rig)
-        assert content(backup / '.zshrc') == 'rendered'
+        assert content(backup / '.zshrc')     == 'rendered'
         assert content(backup / '.rendered2') == 'second'
 
     def test_dry_run_moves_nothing(self, rig: Rig) -> None:
@@ -344,6 +370,7 @@ class TestUnrender:
 
         result = rig.run('-n', '--unrender')
         assert result.returncode == 0, result.stderr
+
         assert 'would move rendered ~/.zshrc' in result.stdout
         assert content(rig.home / '.zshrc') == 'rendered'
         assert self._backups(rig) == []
@@ -356,7 +383,8 @@ class TestUnrender:
 
         result = rig.run('--unrender-target', '.zshrc')
         assert result.returncode == 0, result.stderr
-        assert content(rig.home / '.zshrc') == ABSENT
+
+        assert content(rig.home / '.zshrc')     == ABSENT
         assert content(rig.home / '.rendered2') == 'second'
 
     def test_target_dry_run_skips_the_other_file(self, rig: Rig) -> None:
@@ -367,8 +395,9 @@ class TestUnrender:
 
         result = rig.run('-n', '--unrender-target', '.zshrc')
         assert result.returncode == 0, result.stderr
+
         assert 'would move rendered ~/.zshrc' in result.stdout
-        assert '.rendered2' not in result.stdout
+        assert '.rendered2'               not in result.stdout
 
     def test_unknown_target_is_refused(self, rig: Rig) -> None:
         """
@@ -379,7 +408,8 @@ class TestUnrender:
         result = rig.run('--unstow', 'extras', '--unrender-target', 'nope')
         assert result.returncode != 0
         assert "'nope' is not a render target" in result.stderr
-        assert content(rig.home / '.rendered2') == 'second'
+
+        assert content(rig.home / '.rendered2')   == 'second'
         assert content(rig.home / '.zshrc.local') == 'extra'
 
     def test_failing_listing_is_refused(self, rig: Rig) -> None:
@@ -422,8 +452,10 @@ class TestUnrender:
 
         result = rig.run('--unrender-target', '.zshrc', '--unstow', 'extras')
         assert result.returncode != 0
+
         assert 'rollback incomplete: unrender .zshrc failed' in result.stderr
-        assert '--unrender-target .zshrc --unstow extras' in result.stderr
+        assert '--unrender-target .zshrc --unstow extras'    in result.stderr
+
         assert content(rig.home / '.zshrc') == 'rendered'
 
     def test_bare_retry_line_repeats_unrender(self, rig: Rig) -> None:
@@ -449,11 +481,12 @@ class TestUnrender:
 
         self._render(rig)
         rig.run('--unrender-target', '.zshrc', env=env)
+
         (rig.home / '.zshrc').write_text('again\n', encoding='utf-8')
         rig.run('--unrender-target', '.zshrc', env=env)
 
         root = rig.home / '.dotfiles-backup'
-        assert content(root / 'rollback-20260105T000000Z' / '.zshrc') == 'rendered'
+        assert content(root / 'rollback-20260105T000000Z' / '.zshrc')   == 'rendered'
         assert content(root / 'rollback-20260105T000000Z-1' / '.zshrc') == 'again'
 
 
@@ -483,10 +516,10 @@ class TestRestoreBackup:
 
         result = rig.run('--restore-backup', str(stamp))
         assert result.returncode == 0, result.stderr
-        assert content(rig.home / '.displaced') == 'displaced'
+        assert content(rig.home / '.displaced')                 == 'displaced'
         assert content(rig.home / '.config' / 'sub' / 'nested') == 'nested'
-        assert content(rig.home / '.exists') == 'mine'
-        assert content(stamp / '.displaced') == 'displaced'
+        assert content(rig.home / '.exists')                    == 'mine'
+        assert content(stamp / '.displaced')                    == 'displaced'
 
     def test_dry_run_copies_nothing(self, rig: Rig) -> None:
         """
@@ -509,9 +542,9 @@ class TestRestoreBackup:
         outside.mkdir()
 
         for target, message in (
-            (outside, 'not inside'),
+            (outside,                                'not inside'),
             (rig.home / '.dotfiles-backup' / 'nope', 'not a directory'),
-            (rig.home / '.dotfiles-backup', 'not inside'),
+            (rig.home / '.dotfiles-backup',          'not inside'),
         ):
             result = rig.run('--unstow', 'shell', '--restore-backup', str(target))
             assert result.returncode != 0
@@ -530,7 +563,7 @@ class TestRestoreBackup:
         result = rig.run('--restore-backup', str(stamp))
         assert result.returncode != 0
         assert 'restore .blocked/file failed' in result.stderr
-        assert f'--restore-backup {stamp}' in result.stderr
+        assert f'--restore-backup {stamp}'    in result.stderr
 
     def test_symlinked_parent_is_kept(self, rig: Rig, tmp_path: Path) -> None:
         """
@@ -562,7 +595,7 @@ class TestRestoreBackup:
 
         result = rig.run('--restore-backup', str(stamp))
         assert result.returncode == 0, result.stderr
-        assert (rig.home / '.lnk').readlink() == Path('some-target')
+        assert (rig.home / '.lnk').readlink()      == Path('some-target')
         assert (rig.home / '.keeplink').readlink() == Path('mine-target')
         assert (rig.home / '.dangling').readlink() == Path('nowhere-at-all')
 
@@ -590,13 +623,16 @@ class TestEndToEnd:
         stamp.mkdir(parents=True)
         (stamp / '.zshrc').write_text('original\n', encoding='utf-8')
         (stamp / '.rendered').write_text('original-rendered\n', encoding='utf-8')
+
         rig.render_targets('.zshrc', '.rendered')
         (rig.home / '.rendered').write_text('rendered\n', encoding='utf-8')
 
         result = rig.run('--unstow', 'shell', '--unrender', '--restore-backup', str(stamp))
         assert result.returncode == 0, result.stderr
-        assert content(rig.home / '.zshrc') == 'original'
-        assert content(rig.home / '.rendered') == 'original-rendered'
+
+        assert content(rig.home / '.zshrc')       == 'original'
+        assert content(rig.home / '.rendered')    == 'original-rendered'
         assert content(rig.home / '.zshrc.local') == 'extra'
+
         [moved] = (rig.home / '.dotfiles-backup').glob('rollback-*')
         assert content(moved / '.rendered') == 'rendered'

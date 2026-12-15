@@ -37,6 +37,8 @@ from typing import Any
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
+
+
 SCHEMA_VERSION = 1
 REDACTED       = '<redacted>'
 DEFAULT_REPO   = Path(__file__).resolve().parents[2]
@@ -262,7 +264,7 @@ def layers(repo: Path, home: Path | None = None) -> list[Path]:
     if result.returncode != 0:
         raise SnapshotError(ANSI_ESCAPE.sub('', result.stderr).strip() or 'dotfiles_layers failed')
 
-    roots = []
+    roots: list[Path] = []
     for line in result.stdout.splitlines():
         if not line:
             continue
@@ -316,13 +318,13 @@ def stow_targets(stow_dir: Path, os_id: str) -> set[str]:
 
     for package in sorted(p for p in stow_dir.iterdir() if p.is_dir() and package_applies(p, os_id)):
         for item in package.rglob('*'):
-            if item.is_dir() and not item.is_symlink():
+            if item.is_dir() and (not item.is_symlink()):
                 continue
 
             rel = item.relative_to(package)
             if STOW_PRUNE_NAMES.intersection(rel.parts):
                 continue
-            if len(rel.parts) == 1 and rel.name.startswith(STOW_SKIP_TOP):
+            if (len(rel.parts) == 1) and rel.name.startswith(STOW_SKIP_TOP):
                 continue
 
             targets.add(rel.as_posix())
@@ -347,6 +349,7 @@ def render_targets(repo: Path, env: dict[str, str] | None = None) -> list[str]:
     if (result is None) or (result.returncode != 0):
         detail = ANSI_ESCAPE.sub('', result.stderr).strip() if result else 'could not start'
         raise SnapshotError(f'render.py --list-targets failed: {detail}')
+
     return [line for line in result.stdout.splitlines() if line]
 
 
@@ -406,7 +409,8 @@ def describe_secret(home: Path, rel: str) -> dict[str, str]:
         info = path.stat()
     except OSError:
         return {f'secrets:{rel}': 'missing'}
-    return {f'secrets:{rel}': f'file {info.st_mode & 0o777:04o} {info.st_size}'}
+    else:
+        return {f'secrets:{rel}': f'file {info.st_mode & 0o777:04o} {info.st_size}'}
 
 
 def collect_paths(
@@ -717,6 +721,7 @@ JSON_DOCS = {
 JSON_DOC_OS = {
     'vscode': frozenset({'darwin'}),
 }
+
 # Free-text scrubbers find a candidate name (a flag, a ``Name:`` header, or a ``NAME=`` assignment), decide in Python
 # whether the name is secret, and only then match the value that follows. Every candidate pattern is a single greedy
 # run anchored by a lookbehind to the start of a token, and the scan never revisits text it has redacted, so the work is
@@ -926,13 +931,13 @@ def collect_indexes(home: Path, env: dict[str, str] | None = None) -> dict[str, 
             entries[f'index:{rel}'] = '<unreadable>'
             continue
 
-        lines = []
+        lines: list[str] = []
         for raw in text.splitlines():
             line = raw.strip()
 
             # The key is everything before '=': npm scopes auth per host ('//registry.example/:_authToken=...'), so
             # the host part must stay in the secrecy check or such lines would pass the index filter and leak.
-            if not INDEX_LINE_RE.search(line) or is_secret_key(line.partition('=')[0]):
+            if (not INDEX_LINE_RE.search(line)) or is_secret_key(line.partition('=')[0]):
                 continue
             lines.append(scrub_value(line))
 
@@ -962,7 +967,6 @@ def tool_path_version(name: str, env: dict[str, str] | None = None) -> str:
     for part in (resolved.name, resolved.parent.name):
         if match := PATH_VERSION_RE.search(part):
             return f'{match.group(0)} ({resolved})'
-
     return str(resolved)
 
 
@@ -1153,7 +1157,6 @@ def load_snapshot(ref: str, state_dir: Path) -> dict[str, Any]:
         doc = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
         raise SnapshotError(f'cannot load snapshot {ref!r}: {exc}') from exc
-
     if not isinstance(doc, dict):
         raise SnapshotError(f'snapshot {ref!r} is malformed: top level must be an object')
     if doc.get('schema') != SCHEMA_VERSION:
@@ -1254,7 +1257,7 @@ def load_ignore(path: Path | None) -> list[str]:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SnapshotError(f'cannot read allowlist {path}: {exc}') from exc
 
-    if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+    if (not isinstance(patterns, list)) or (not all(isinstance(p, str) for p in patterns)):
         raise SnapshotError(f'allowlist {path}: "ignore" must be a list of strings')
     return patterns
 
@@ -1273,7 +1276,7 @@ def degraded_entries(entries: dict[str, str]) -> list[str]:
     :param entries: snapshot entries
     :return: sorted keys of ``git:_error``, ``ssh:<host>.error``, and the sentinel values in :data:`DEGRADED_VALUES`
     """
-    degraded = []
+    degraded: list[str] = []
     for key, value in entries.items():
         section = key[: key.find(':') + 1]
         if (
@@ -1282,6 +1285,7 @@ def degraded_entries(entries: dict[str, str]) -> list[str]:
             or value in DEGRADED_VALUES.get(section, ())
         ):
             degraded.append(key)
+
     return sorted(degraded)
 
 
@@ -1319,7 +1323,6 @@ def cmd_take(args: argparse.Namespace) -> int:
     :return: exit code
     """
     check_label(args.label)
-
     home: Path = args.home
 
     doc = take_snapshot(
@@ -1332,8 +1335,7 @@ def cmd_take(args: argparse.Namespace) -> int:
     if doc.get('inside_claude'):
         print('warning: taken inside Claude Code; take baselines from a plain terminal', file=sys.stderr)
 
-    degraded = degraded_entries(doc['entries'])
-    if degraded:
+    if degraded := degraded_entries(doc['entries']):
         lines = [f'  {key} = {doc["entries"][key]}' for key in degraded]
         print(
             f'warning: {len(degraded)} degraded entries (a collector failed, so this snapshot cannot detect changes '
@@ -1381,19 +1383,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     take = sub.add_parser('take', help='record a snapshot')
     take.add_argument('label')
-    take.add_argument('--home', type=Path, default=Path.home())
-    take.add_argument('--repo', type=Path)
+    take.add_argument('--home',         type=Path, default=Path.home())
+    take.add_argument('--repo',         type=Path)
     take.add_argument('--probe-remote', action='append', metavar='NAME=URL')
-    take.add_argument('--ssh-host', action='append', metavar='HOST')
-    take.add_argument('--state-dir', type=Path)
-    take.add_argument('--force', action='store_true')
+    take.add_argument('--ssh-host',     action='append', metavar='HOST')
+    take.add_argument('--state-dir',    type=Path)
+    take.add_argument('--force',        action='store_true')
     take.set_defaults(func=cmd_take)
 
     diff = sub.add_parser('diff', help='compare two snapshots')
     diff.add_argument('before')
     diff.add_argument('after')
-    diff.add_argument('--allowlist', type=Path)
-    diff.add_argument('--state-dir', type=Path)
+    diff.add_argument('--allowlist',           type=Path)
+    diff.add_argument('--state-dir',           type=Path)
     diff.add_argument('--allow-mixed-context', action='store_true')
     diff.set_defaults(func=cmd_diff)
 

@@ -36,6 +36,23 @@ def _parse(*argv: str) -> argparse.Namespace:
     return build_parser().parse_args(list(argv), namespace=Args())
 
 
+def _run(*argv: str) -> int:
+    """
+    Run a command and return its exit code (0 when it returns normally)
+    """
+    try:
+        get_commands()[argv[0]](_parse(*argv))
+    except SystemExit as e:
+        return int(e.code or 0)
+    else:
+        return 0
+
+
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
+
+
 class ShellSpy:
     """
     Records the commands passed to shell_command and reports a configurable exit status
@@ -57,17 +74,6 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> ShellSpy:
     spy = ShellSpy()
     monkeypatch.setattr(dotfiles_commands, 'shell_command', spy)
     return spy
-
-
-def _run(*argv: str) -> int:
-    """
-    Run a command and return its exit code (0 when it returns normally)
-    """
-    try:
-        get_commands()[argv[0]](_parse(*argv))
-    except SystemExit as e:
-        return int(e.code or 0)
-    return 0
 
 
 # ==================================================================================================
@@ -104,7 +110,7 @@ class TestRegistration:
         phony    = next(line for line in makefile.splitlines() if line.startswith('.PHONY:')).split()
 
         assert f'\n{name}:' not in makefile
-        assert name not in phony
+        assert name         not in phony
 
 
 class TestSnapshotCommand:
@@ -127,7 +133,10 @@ class TestSnapshotCommand:
         assert code == 0
         assert shell.calls == [[
             sys.executable, str(SNAPSHOT_SCRIPT), 'take', 'before-x',
-            '--probe-remote', 'w=git@h:o/r.git', '--ssh-host', 'h', '--ssh-host', 'g', '--force',
+            '--probe-remote', 'w=git@h:o/r.git',
+            '--ssh-host', 'h',
+            '--ssh-host', 'g',
+            '--force',
         ]]
 
     def test_minimal_invocation_passes_only_the_label(self, shell: ShellSpy) -> None:
@@ -164,7 +173,8 @@ class TestSnapshotDiffCommand:
         assert _run('snapshot-diff', 'a', 'b', '--allowlist', 'allow.json', '--allow-mixed-context') == 0
         assert shell.calls == [[
             sys.executable, str(SNAPSHOT_SCRIPT), 'diff', 'a', 'b',
-            '--allowlist', 'allow.json', '--allow-mixed-context',
+            '--allowlist', 'allow.json',
+            '--allow-mixed-context',
         ]]
 
     @pytest.mark.parametrize(

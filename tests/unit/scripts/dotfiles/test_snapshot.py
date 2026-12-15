@@ -14,6 +14,7 @@ import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import pytest
 
@@ -48,6 +49,11 @@ def _load_module() -> ModuleType:
 snapshot = _load_module()
 
 
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
+
+
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """
@@ -56,6 +62,52 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in _SCRUBBED_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv('DOTFILES_OS', 'darwin')
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """
+    Fixture repo with lib.sh and one registered overlay, plus an isolated HOME and state directory
+    """
+    monkeypatch.setenv('DOTFILES_OS', 'darwin')
+
+    repo = tmp_path / 'repo'
+    (repo / 'bootstrap').mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / 'bootstrap' / 'lib.sh', repo / 'bootstrap' / 'lib.sh')
+
+    overlay = tmp_path / 'overlay'
+    overlay.mkdir()
+
+    home = tmp_path / 'home'
+    home.mkdir()
+
+    registry = tmp_path / 'overlays'
+    registry.write_text(f'# overlays\n{overlay}\n', encoding='utf-8')
+
+    monkeypatch.setenv('HOME',                   str(home))
+    monkeypatch.setenv('XDG_CONFIG_HOME',        str(home / '.config'))
+    monkeypatch.setenv('DOTFILES_OVERLAYS_FILE', str(registry))
+
+    return {'repo': repo, 'overlay': overlay, 'home': home, 'registry': registry, 'state': tmp_path / 'state'}
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _git_supports_hasconfig() -> bool:
+    out = snapshot.run_text(['git', '--version'])
+    if out is None:
+        return False
+
+    parts = out.split()[2].split('.')
+    return (int(parts[0]), int(parts[1])) >= (2, 36)
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestSecretKeys:
@@ -152,6 +204,7 @@ class TestSecretKeys:
         """
         name  = (unit * (100_000 // len(unit) + 1))[:100_000]
         start = time.perf_counter()
+
         snapshot.is_secret_key(name)
         assert time.perf_counter() - start < 1.0
 
@@ -302,11 +355,11 @@ class TestPackageApplies:
     @pytest.mark.parametrize(
         ('content', 'os_id', 'expected'),
         [
-            ('darwin\n',                   'darwin', True),
-            ('darwin\n',                   'linux',  False),
-            ('linux # servers\n\n',        'linux',  True),
+            ('darwin\n',                    'darwin', True),
+            ('darwin\n',                    'linux',  False),
+            ('linux # servers\n\n',         'linux',  True),
             ('  darwin  \n# note\nlinux\n', 'linux',  True),
-            ('darwin',                     'linux',  False),
+            ('darwin',                      'linux',  False),
         ],
     )
     def test_marker_lists_applicable_systems(self, tmp_path: Path, content: str, os_id: str, expected: bool) -> None:
@@ -350,33 +403,6 @@ class TestCurrentOs:
         """
         expected = {'Darwin': 'darwin', 'Linux': 'linux'}[os.uname().sysname]
         assert snapshot.current_os({}) == expected
-
-
-@pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
-    """
-    Fixture repo with lib.sh and one registered overlay, plus an isolated HOME and state directory
-    """
-    monkeypatch.setenv('DOTFILES_OS', 'darwin')
-
-    repo = tmp_path / 'repo'
-    (repo / 'bootstrap').mkdir(parents=True)
-    shutil.copy2(REPO_ROOT / 'bootstrap' / 'lib.sh', repo / 'bootstrap' / 'lib.sh')
-
-    overlay = tmp_path / 'overlay'
-    overlay.mkdir()
-
-    home = tmp_path / 'home'
-    home.mkdir()
-
-    registry = tmp_path / 'overlays'
-    registry.write_text(f'# overlays\n{overlay}\n', encoding='utf-8')
-
-    monkeypatch.setenv('HOME',                   str(home))
-    monkeypatch.setenv('XDG_CONFIG_HOME',        str(home / '.config'))
-    monkeypatch.setenv('DOTFILES_OVERLAYS_FILE', str(registry))
-
-    return {'repo': repo, 'overlay': overlay, 'home': home, 'registry': registry, 'state': tmp_path / 'state'}
 
 
 class TestLayers:
@@ -846,15 +872,6 @@ class TestShellProbe:
         assert 'secretcontinuation' not in str(entries)
 
 
-def _git_supports_hasconfig() -> bool:
-    out = snapshot.run_text(['git', '--version'])
-    if out is None:
-        return False
-
-    parts = out.split()[2].split('.')
-    return (int(parts[0]), int(parts[1])) >= (2, 36)
-
-
 class TestCollectGit:
     """
     Tests for collect_git
@@ -930,6 +947,7 @@ class TestCollectGit:
 
         monkeypatch.setattr(snapshot, 'run_text', fake_run_text)
         entries = snapshot.collect_git({'p': 'git@h:o/r.git'})
+
         assert entries['git:a.b']               == 'c'
         assert entries['identity:p.user.email'] == '<unset>'
 
@@ -952,8 +970,9 @@ class TestCollectGit:
         env     = {'HOME': str(home), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1'}
         entries = snapshot.collect_git({}, env=env)
 
-        assert 'S3CRETPW' not in str(entries)
+        assert 'S3CRETPW'              not in str(entries)
         assert 'git:remote.origin.url' not in entries
+
         assert entries['git:user.email'] == 'global@example.test'
 
     def test_url_userinfo_in_key_is_scrubbed(self, tmp_path: Path) -> None:
@@ -965,6 +984,7 @@ class TestCollectGit:
 
         env     = {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1'}
         entries = snapshot.collect_git({}, env=env)
+
         assert 'tok123' not in str(entries)
         assert entries['git:url.https://<redacted>@h.example/.insteadof'] == 'x'
 
@@ -977,6 +997,7 @@ class TestCollectGit:
 
         env     = {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1'}
         entries = snapshot.collect_git({}, env=env)
+
         assert 'tok456' not in str(entries)
         assert entries['git:remote.r.url'] == 'https://<redacted>@h.example/o/r.git'
 
@@ -988,8 +1009,10 @@ class TestCollectGit:
 
         env     = {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1'}
         entries = snapshot.collect_git({}, env=env)
+
         assert 'git:hunter2' not in entries
-        assert 'hunter2' not in str(entries)
+        assert 'hunter2'     not in str(entries)
+
         assert entries['git:user.name'] == 'T'
 
     def test_local_and_command_scopes_are_dropped(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1314,10 +1337,10 @@ class TestScrubValue:
     @pytest.mark.parametrize(
         ('text', 'expected'),
         [
-            ('u:S3CRETPW@proxy.example:8080',   f'{snapshot.REDACTED}@proxy.example:8080'),   # pragma: allowlist secret
-            ('nc u:S3CRETPW@host 22',           f'nc {snapshot.REDACTED}@host 22'),           # pragma: allowlist secret
-            ('x=u:S3CRETPW@[::1]:3128',         f'x={snapshot.REDACTED}@[::1]:3128'),         # pragma: allowlist secret
-            ('"u:S3CRETPW@host"',               f'"{snapshot.REDACTED}@host"'),               # pragma: allowlist secret
+            ('u:S3CRETPW@proxy.example:8080', f'{snapshot.REDACTED}@proxy.example:8080'),   # pragma: allowlist secret
+            ('nc u:S3CRETPW@host 22',         f'nc {snapshot.REDACTED}@host 22'),           # pragma: allowlist secret
+            ('x=u:S3CRETPW@[::1]:3128',       f'x={snapshot.REDACTED}@[::1]:3128'),         # pragma: allowlist secret
+            ('"u:S3CRETPW@host"',             f'"{snapshot.REDACTED}@host"'),               # pragma: allowlist secret
         ],
     )
     def test_scheme_less_userinfo_is_redacted(self, text: str, expected: str) -> None:
@@ -1357,8 +1380,10 @@ class TestCollectIndexes:
 
         monkeypatch.setattr(snapshot, 'run_text', lambda cmd, **_: 'https://npm.example.com/\n')
         entries = snapshot.collect_indexes(tmp_path)
+
         assert entries['index:.npmrc']       == 'registry=https://<redacted>@npm.example.com/\ncafile=/etc/ssl/corp.pem'
         assert entries['index:npm.registry'] == 'https://npm.example.com/'
+
         assert 'sekrit' not in str(entries)
         assert 'pw@'    not in str(entries)
 
@@ -1495,9 +1520,9 @@ class TestToolPathVersion:
     @pytest.mark.parametrize(
         ('rel', 'version'),
         [
-            ('Caskroom/claude-code/2.0.14/claude',                                      '2.0.14'),
-            ('.local/share/claude/versions/2.0.31',                                     '2.0.31'),
-            ('lib/node_modules/@anthropic-ai/claude-code/cli.js',                       None),
+            ('Caskroom/claude-code/2.0.14/claude',                '2.0.14'),
+            ('.local/share/claude/versions/2.0.31',               '2.0.31'),
+            ('lib/node_modules/@anthropic-ai/claude-code/cli.js', None),
         ],
     )
     def test_version_from_resolved_path(self, tmp_path: Path, rel: str, version: str | None) -> None:
@@ -1555,7 +1580,9 @@ class TestCollectJsonDocs:
 
         assert 'json:vscode:editor.fontSize' not in snapshot.collect_json_docs(tmp_path, 'linux')
         assert 'json:vscode'                 not in snapshot.collect_json_docs(tmp_path, 'linux')
+
         assert snapshot.collect_json_docs(tmp_path, 'darwin')['json:vscode:editor.fontSize'] == '13'
+
     def test_scrubs_url_credentials_in_values(self, tmp_path: Path) -> None:
         """
         Test that URL userinfo in a non-secret-named value is scrubbed while the rest of the URL survives
@@ -1570,6 +1597,7 @@ class TestCollectJsonDocs:
         entries = snapshot.collect_json_docs(tmp_path)
         assert entries['json:claude:mcpServers.gh.url'] == '"https://<redacted>@ghe.example/mcp"'
         assert entries['json:claude:allow[]"Fetch(https://<redacted>@h.example/x)"'] == 'present'
+
         assert 'tok123' not in str(entries)
         assert 'tok456' not in str(entries)
 
@@ -1590,7 +1618,8 @@ class TestCollectJsonDocs:
         assert 'json:claude:mcpServers.x.args[]"--token=<redacted>"'   in entries
         assert 'json:claude:mcpServers.x.args[]"--api-key <redacted>"' in entries
         assert 'json:claude:mcpServers.x.args[]"--verbose"'            in entries
-        assert any('Authorization: Bearer <redacted>' in key and 'https://h.example/' in key for key in entries)
+
+        assert any(('Authorization: Bearer <redacted>' in key) and ('https://h.example/' in key) for key in entries)
         assert 'abc123' not in str(entries)
 
     def test_redacts_split_flag_arguments(self, tmp_path: Path) -> None:
@@ -1604,9 +1633,10 @@ class TestCollectJsonDocs:
         (claude / 'settings.json').write_text(json.dumps(settings))  # pragma: allowlist secret
 
         entries = snapshot.collect_json_docs(tmp_path)
-        assert 'abc123' not in str(entries)
-        assert 'def456' not in str(entries)
-        assert 'json:claude:mcpServers.x.args[]"--verbose"' not in entries  # mixed list keeps positional indexes
+        assert 'abc123'                                     not in str(entries)
+        assert 'def456'                                     not in str(entries)
+        assert 'json:claude:mcpServers.x.args[]"--verbose"' not in entries         # mixed list keeps positional indexes
+
         assert entries['json:claude:mcpServers.x.args[2]'] == '"--verbose"'
         assert entries['json:claude:mcpServers.x.args[1]'] == f'"{snapshot.REDACTED}"'
 
@@ -1621,7 +1651,7 @@ class TestCollectJsonDocs:
         (claude / 'settings.json').write_text(json.dumps(settings))  # pragma: allowlist secret
 
         entries = snapshot.collect_json_docs(tmp_path)
-        assert 'abc123' not in str(entries)
+        assert 'abc123'                                            not in str(entries)
         assert f'json:claude:mcpServers.x.args[]"{snapshot.REDACTED}"' in entries
         assert 'json:claude:mcpServers.x.args[]"bob"'                  in entries
 
@@ -1635,7 +1665,7 @@ class TestCollectJsonDocs:
         settings = {
             'mcpServers': {
                 'gh':  {'args': ['run', '-e', 'GITHUB_TOKEN=ghp_abc123def456', 'img']},         # pragma: allowlist secret
-                'web': {'url': 'https://mcp.example/sse?api_key=abc123def456&v=1'},             # pragma: allowlist secret
+                'web': {'url':  'https://mcp.example/sse?api_key=abc123def456&v=1'},            # pragma: allowlist secret
                 'gl':  {'args': ['-H', 'PRIVATE-TOKEN: abc123def456', '--secret-key', 'x1']},   # pragma: allowlist secret
             },
             'permissions': {'allow': ['Bash(GITHUB_TOKEN=ghp_abc123def456 gh pr list:*)']},     # pragma: allowlist secret
@@ -1644,9 +1674,11 @@ class TestCollectJsonDocs:
 
         entries = snapshot.collect_json_docs(tmp_path)
         assert 'abc123def456' not in str(entries)  # pragma: allowlist secret
+
         assert entries['json:claude:mcpServers.gh.args[]"GITHUB_TOKEN=<redacted>"'] == 'present'
         assert entries['json:claude:mcpServers.web.url'] == '"https://mcp.example/sse?api_key=<redacted>&v=1"'
         assert entries['json:claude:mcpServers.gl.args[]"PRIVATE-TOKEN: <redacted>"'] == 'present'
+
         assert 'json:claude:permissions.allow[]"Bash(GITHUB_TOKEN=<redacted> gh pr list:*)"' in entries
 
     def test_helper_and_author_settings_stay_visible(self, tmp_path: Path) -> None:
@@ -1665,6 +1697,7 @@ class TestCollectJsonDocs:
         entries = snapshot.collect_json_docs(tmp_path)
         assert 'abc123def456' not in str(entries)  # pragma: allowlist secret
         assert entries['json:claude:apiKeyHelper'] == f'"/bin/helper --token {snapshot.REDACTED}"'
+
         assert entries['json:claude:env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS'] == '"3600000"'
         assert entries['json:claude:env.GIT_AUTHOR_NAME']                   == '"Connor"'
         assert entries['json:claude:env.JIRA_PASS']                         == f'"{snapshot.REDACTED}"'
@@ -1722,13 +1755,14 @@ class TestTakeAndStore:
         """
         Replace every collector with a one-entry stub
         """
-        monkeypatch.setattr(snapshot, 'layers', lambda repo, home=None: [repo])
+        monkeypatch.setattr(snapshot, 'layers',         lambda repo, home=None: [repo])
         monkeypatch.setattr(snapshot, 'render_targets', lambda repo, env=None: [])
-        monkeypatch.setattr(snapshot, 'collect_paths', lambda home, stow_dirs, os_id, rendered=(): {'paths:a': 'x'})
+        monkeypatch.setattr(snapshot, 'collect_paths',  lambda home, stow_dirs, os_id, rendered=(): {'paths:a': 'x'})
         for name in ('collect_shell', 'collect_indexes', 'collect_system', 'collect_json_docs'):
             monkeypatch.setattr(snapshot, name, lambda *a, _n=name, **k: {f'{_n}:k': 'v'})
+
         monkeypatch.setattr(snapshot, 'collect_git', lambda probes, env=None: {'git:k': 'v'})
-        monkeypatch.setattr(snapshot, 'collect_ssh', lambda hosts, env=None: {'ssh:k': 'v'})
+        monkeypatch.setattr(snapshot, 'collect_ssh', lambda hosts,  env=None: {'ssh:k': 'v'})
 
     def test_take_merges_sections_and_records_context(self, tmp_path: Path, stubbed: None) -> None:
         """
@@ -1736,10 +1770,13 @@ class TestTakeAndStore:
         """
         doc = snapshot.take_snapshot('t', tmp_path, tmp_path, {}, [], env={'CLAUDECODE': '1', 'DOTFILES_OS': 'linux'})
         assert doc['inside_claude'] is True
-        assert doc['schema'] == snapshot.SCHEMA_VERSION
+        assert doc['schema']        == snapshot.SCHEMA_VERSION
+
         assert list(doc['entries']) == sorted(doc['entries'])
         assert {'paths:a', 'git:k', 'ssh:k', 'collect_shell:k'} <= set(doc['entries'])
-        assert snapshot.take_snapshot('t', tmp_path, tmp_path, {}, [], env={'DOTFILES_OS': 'linux'})['inside_claude'] is False
+
+        env = {'DOTFILES_OS': 'linux'}
+        assert snapshot.take_snapshot('t', tmp_path, tmp_path, {}, [], env=env)['inside_claude'] is False
 
     def test_take_passes_every_layer_and_the_os_to_collect_paths(
         self,
@@ -1756,9 +1793,9 @@ class TestTakeAndStore:
             seen.update(home=home, stow_dirs=stow_dirs, os_id=os_id, rendered=list(rendered))
             return {}
 
-        monkeypatch.setattr(snapshot, 'layers', lambda repo, home=None: [repo, tmp_path / 'overlay'])
-        monkeypatch.setattr(snapshot, 'render_targets', lambda repo, env=None: ['.claude/settings.json'])
-        monkeypatch.setattr(snapshot, 'collect_paths', spy)
+        monkeypatch.setattr(snapshot, 'layers',         lambda repo, home=None: [repo, tmp_path / 'overlay'])
+        monkeypatch.setattr(snapshot, 'render_targets', lambda repo, env=None:  ['.claude/settings.json'])
+        monkeypatch.setattr(snapshot, 'collect_paths',  spy)
 
         snapshot.take_snapshot('t', tmp_path, tmp_path / 'repo', {}, [], env={'DOTFILES_OS': 'linux'})
         assert seen == {
@@ -1777,8 +1814,10 @@ class TestTakeAndStore:
         path  = snapshot.write_snapshot(doc, state)
 
         assert path == state / 'one' / 'snapshot.json'
+
         assert oct(path.stat().st_mode & 0o777)        == '0o600'
         assert oct(path.parent.stat().st_mode & 0o777) == '0o700'
+
         assert snapshot.load_snapshot('one', state)['entries']   == doc['entries']
         assert snapshot.load_snapshot(str(path), state)['label'] == 'one'
 
@@ -1904,8 +1943,8 @@ class TestMain:
     Tests for the command-line entry point
     """
     def _store(self, state: Path, label: str, entries: dict[str, str], inside_claude: bool = False) -> None:
-        doc = {
-            'schema': snapshot.SCHEMA_VERSION,
+        doc: dict[str, Any] = {
+            'schema':        snapshot.SCHEMA_VERSION,
             'label':         label,
             'created':       'now',
             'home':          '/h',
@@ -1950,19 +1989,25 @@ class TestMain:
         seen: dict[str, object] = {}
 
         def fake_take(
-            label: str, home: Path, repo: Path, probes: dict[str, str], hosts: list[str],
+            label: str,
+            home: Path,
+            repo: Path,
+            probes: dict[str, str],
+            hosts: list[str],
             env: dict[str, str] | None = None,
         ) -> dict[str, object]:
             seen.update(label=label, repo=repo, probes=probes, hosts=hosts)
             return {'schema': snapshot.SCHEMA_VERSION, 'label': label, 'entries': {'k': 'v'}, 'inside_claude': False}
 
         monkeypatch.setattr(snapshot, 'take_snapshot', fake_take)
+
         state = tmp_path / 'state'
-        code = snapshot.main(
+        code  = snapshot.main(
             ['take', 'lbl', '--home', str(tmp_path), '--state-dir', str(state), '--probe-remote', 'w=git@h:o/r.git']
         )
         assert code == 0
         assert (state / 'lbl' / 'snapshot.json').is_file()
+
         assert seen['probes'] == {'w': 'git@h:o/r.git'}
         assert seen['hosts']  == snapshot.DEFAULT_SSH_HOSTS
         assert seen['repo']   == snapshot.DEFAULT_REPO
@@ -1974,7 +2019,11 @@ class TestMain:
         seen: dict[str, object] = {}
 
         def fake_take(
-            label: str, home: Path, repo: Path, probes: dict[str, str], hosts: list[str],
+            label: str,
+            home: Path,
+            repo: Path,
+            probes: dict[str, str],
+            hosts: list[str],
             env: dict[str, str] | None = None,
         ) -> dict[str, object]:
             seen['repo'] = repo
@@ -2040,6 +2089,7 @@ class TestMain:
             return {'schema': snapshot.SCHEMA_VERSION, 'label': label, 'entries': entries, 'inside_claude': False}
 
         monkeypatch.setattr(snapshot, 'take_snapshot', fake_take)
+
         code     = snapshot.main(['take', 'lbl', '--home', str(tmp_path), '--state-dir', str(tmp_path / 'state')])
         captured = capsys.readouterr()
 
@@ -2153,7 +2203,11 @@ class TestDefaultProbes:
         git_dir = REPO_ROOT / 'stow' / 'git'
         shutil.copy2(git_dir / '.gitconfig', tmp_path / '.gitconfig')
         (tmp_path / '.config' / 'git').mkdir(parents=True)
-        shutil.copy2(git_dir / '.config' / 'git' / 'identity-personal', tmp_path / '.config' / 'git' / 'identity-personal')
+
+        shutil.copy2(
+            git_dir / '.config' / 'git' / 'identity-personal',
+            tmp_path / '.config' / 'git' / 'identity-personal',
+        )
         (tmp_path / '.gitconfig.overlay').write_text('[user]\n\temail = overlay@example.test\n')
 
         personal_email = next(
@@ -2188,8 +2242,9 @@ class TestTakeEndToEnd:
         """
         for name in ('collect_shell', 'collect_indexes', 'collect_system'):
             monkeypatch.setattr(snapshot, name, lambda *a, **k: {})
+
         monkeypatch.setattr(snapshot, 'collect_git', lambda probes, env=None: {})
-        monkeypatch.setattr(snapshot, 'collect_ssh', lambda hosts, env=None: {})
+        monkeypatch.setattr(snapshot, 'collect_ssh', lambda hosts,  env=None: {})
 
     def test_records_base_and_overlay_packages_for_the_current_os(self, world: dict[str, Path], quiet: None) -> None:
         """
@@ -2231,8 +2286,9 @@ class TestTakeEndToEnd:
 
         args = ['--home', str(home), '--state-dir', str(state), '--repo', str(base)]
         assert snapshot.main(['take', 'before', *args]) == 0
+
         (home / '.profile').write_text('after')
         assert snapshot.main(['take', 'after', *args]) == 0
 
-        assert snapshot.main(['diff', 'before', 'after', '--state-dir', str(state)]) == 1
+        assert snapshot.main(['diff', 'before', 'after',  '--state-dir', str(state)]) == 1
         assert snapshot.main(['diff', 'before', 'before', '--state-dir', str(state)]) == 0

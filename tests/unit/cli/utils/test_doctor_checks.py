@@ -373,7 +373,13 @@ class TestDoctorCommand:
         """
         group = get_commands(by_group=True)['Dotfiles']
         assert set(group) == {
-            'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude', 'snapshot', 'snapshot-diff',
+            'stow',
+            'render',
+            'markedit-push',
+            'markedit-pull',
+            'track-claude',
+            'snapshot',
+            'snapshot-diff',
         }
 
 
