@@ -1,5 +1,6 @@
 ---
-globs: '**/*.py'
+paths:
+  - '**/*.py'
 ---
 
 # Script Styling & Console Output
