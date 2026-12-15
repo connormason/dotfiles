@@ -105,7 +105,9 @@ pathspec==1.1.1
     #   mypy
     #   yamllint
 pluggy==1.7.0
-    # via pytest
+    # via
+    #   pytest
+    #   pytest-xdist
 pprintpp==0.4.0
     # via pytest-clarity
 prek==0.6.1
@@ -138,8 +140,8 @@ pytest-metadata==3.1.1
 pytest-mock==3.17.0
 pytest-sugar==1.1.1
 pytest-timeout==2.4.0
-pytest-xdist==3.8.0
-pyyaml==6.0.4
+pytest-xdist==3.9.0
+pyyaml==6.0.5
     # via
     #   ansible-core
     #   dotfiles
@@ -174,10 +176,10 @@ typing-extensions==4.16.0
     #   domdf-python-tools
     #   dotfiles
     #   mypy
-urllib3==2.8.0
+urllib3==2.8.1
     # via types-requests
 validate-pyproject==0.27
-validate-pyproject-schema-store==2026.12.9
+validate-pyproject-schema-store==2026.12.15
 wcwidth==0.9.6
     # via mdformat-gfm
 yamllint==1.38.0

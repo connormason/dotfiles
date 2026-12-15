@@ -1,4 +1,5 @@
----
+# yamllint disable rule:document-start
+# Glance splices this file into glance.yml textually, so a leading "---" would land mid-document and break the parse.
 - name: Home
   # Optionally, if you only have a single page you can hide the desktop navigation for a cleaner look
   # hide-desktop-navigation: true

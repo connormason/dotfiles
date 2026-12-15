@@ -25,7 +25,7 @@ The pytest suite. `python3 run.py test [PATH...]` (or `make test`) runs the unit
 | [`unit/profiles/`](unit/profiles/)   | `profiles/` overlays                                                                |
 | [`unit/cli/`](unit/cli/)             | `cli/` (behind `run.py`): infra, utils (uv, doctor, HA sync, styling), and commands |
 | [`unit/scripts/`](unit/scripts/)     | `scripts/`: render, env, install, hook scripts, and the docs audit                  |
-| [`unit/services/`](unit/services/)   | Per-service secrets and the `services` Ansible role                                 |
+| [`unit/services/`](unit/services/)   | Per-service secrets, the Glance config, and the `services` Ansible role             |
 | [`unit/stow/`](unit/stow/)           | `stow.sh`, the stow summary, the stow package tree, and the stowed Hammerspoon Lua  |
 | [`unit/vms/`](unit/vms/)             | `vms/haos` setup                                                                    |
 

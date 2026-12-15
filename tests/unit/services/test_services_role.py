@@ -3,6 +3,7 @@ Structural tests for the services role and its place in the NAS playbook (no NAS
 """
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -24,6 +25,16 @@ SERVICES_DIR     = REPO_ROOT / 'services'
 needs_ansible = pytest.mark.skipif(not ANSIBLE_PLAYBOOK.exists(), reason='ansible-playbook not in this environment')
 
 TaskDict = dict[str, Any]  # Any: heterogeneous, yaml-loaded task structure
+
+# The bcrypt example from Dozzle's own documentation: well-formed, and not anyone's password
+DOZZLE_HASH = '$2a$11$9ho4vY2LdJ/WBopFcsAS0uORC0x2vuFHQgT/yBqZyzclhHsoaIkzK'
+DOZZLE_USER = {'username': 'admin', 'password_hash': DOZZLE_HASH}
+BAD_USERS   = json.dumps({'dozzle_users': [{'username': 'a', 'password_hash': 'hunter2'}]})  # pragma: allowlist secret
+
+
+# ==================================================================================================
+# Ansible helpers
+# ==================================================================================================
 
 
 def _flatten(tasks: list[TaskDict]) -> list[TaskDict]:
@@ -61,6 +72,155 @@ def _defaults(role: str) -> dict[str, Any]:  # Any: heterogeneous, yaml-loaded v
     data = yaml.safe_load((ROLES / role / 'defaults' / 'main.yml').read_text(encoding='utf-8'))
     assert isinstance(data, dict)
     return data
+
+
+def _include_play(role: str) -> str:
+    """
+    Build a one-task localhost play from the production include of a role
+
+    The include keeps its production tags and apply block; only the role name is made bare so Ansible finds it through
+    ansible.cfg's roles_path when run from the repository root. Using the production include (not a copy) means a tag
+    change in the playbook is exercised by these tests.
+
+    :param role: role directory name, e.g. ``services``
+    :return: playbook YAML text
+    """
+    key     = 'ansible.builtin.include_role'
+    play    = yaml.safe_load(PLAYBOOK.read_text(encoding='utf-8'))[0]
+
+    include = next(task for task in play['tasks'] if task.get(key, {}).get('name') == f'roles/{role}')
+    include = {**include, key: {**include[key], 'name': role}}
+
+    return yaml.safe_dump([{'hosts': 'all', 'gather_facts': False, 'connection': 'local', 'tasks': [include]}])
+
+
+def _play_text(tasks: list[TaskDict]) -> str:
+    """
+    Wrap tasks in a one-play localhost playbook
+
+    :param tasks: task dicts, in the order they should run
+    :return: playbook YAML text
+    """
+    return yaml.safe_dump([{'hosts': 'all', 'gather_facts': False, 'connection': 'local', 'tasks': tasks}])
+
+
+def _task_play(role: str, *names: str) -> str:
+    """
+    Build a one-play localhost playbook from the named tasks of a role, exactly as the role defines them
+
+    :param role: role directory name
+    :param names: task names, in the order they should run
+    :return: playbook YAML text
+    """
+    return _play_text([_task(role, name) for name in names])
+
+
+def _run_play(tmp_path: Path, play: str, *args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
+    """
+    Run a one-play playbook against localhost with a throwaway vault password file
+
+    Skips the calling test when the ansible.posix collection is not installed.
+
+    :param tmp_path: scratch directory for the playbook and vault file
+    :param play: playbook YAML text
+    :param args: extra ansible-playbook arguments
+    :param env: extra environment variables, merged over the inherited environment
+    :return: tuple of (return code, combined stdout and stderr)
+    """
+    playbook = tmp_path / 'play.yml'
+    playbook.write_text(play, encoding='utf-8')
+
+    vault = tmp_path / 'vault-pass'
+    vault.write_text('unused\n', encoding='utf-8')
+
+    result = subprocess.run(
+        [str(ANSIBLE_PLAYBOOK), str(playbook), '-i', 'localhost,', *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
+        env={**os.environ, 'ANSIBLE_VAULT_PASSWORD_FILE': str(vault), 'ANSIBLE_NOCOLOR': '1', **(env or {})},
+        timeout=300,
+    )
+
+    output = result.stdout + result.stderr
+    if "couldn't resolve module/action 'ansible.posix" in output:
+        pytest.skip('ansible.posix is not installed: ansible-galaxy collection install -r roles/requirements.yml')
+    return result.returncode, output
+
+
+def _render_secrets(tmp_path: Path, source: Path, *extra_vars: str) -> tuple[int, str, Path]:
+    """
+    Run the production services include with only the secrets tag selected
+
+    :param tmp_path: scratch directory; the rendered tree lands in ``tmp_path / 'docker'``
+    :param source: directory standing in for the repository's services/ tree
+    :param extra_vars: ``name=value`` extra variables (vault values)
+    :return: tuple of (return code, combined output, target directory)
+    """
+    target = tmp_path / 'docker'
+
+    args: list[str] = [
+        '--tags', 'secrets',
+        '--diff',
+        '-e', f'services_source_dir={source}',
+        '-e', f'services_target_dir={target}',
+    ]
+    for var in extra_vars:
+        args += ['-e', var]
+
+    code, output = _run_play(tmp_path, _include_play('services'), *args)
+    return code, output, target
+
+
+def _without_become(task: TaskDict) -> TaskDict:
+    """
+    Copy a production task minus ``become``, which a test without sudo cannot honour; nothing else changes
+    """
+    return {key: value for key, value in task.items() if key != 'become'}
+
+
+# ==================================================================================================
+# Other helpers
+# ==================================================================================================
+
+
+def _write(path: Path, text: str) -> None:
+    """
+    Write a file, creating its parent directories
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+
+
+def _dozzle_source(tmp_path: Path) -> Path:
+    """
+    Build a services/ tree holding only the real Dozzle compose file and users template
+    """
+    source = tmp_path / 'services'
+    for name in ('compose.yml', 'users.yml.j2'):
+        _write(source / 'dozzle' / name, (SERVICES_DIR / 'dozzle' / name).read_text(encoding='utf-8'))
+    return source
+
+
+def _stub_tool(tmp_path: Path, name: str, output: str) -> dict[str, str]:
+    """
+    Put a fake executable that prints fixed text, whatever its arguments, first on PATH
+
+    :param tmp_path: scratch directory that receives the ``bin`` directory
+    :param name: executable name, e.g. ``smbd``
+    :param output: text the stub prints
+    :return: environment overrides for ``_run_play``
+    """
+    stub = tmp_path / 'bin' / name
+    _write(stub, f"#!/bin/sh\ncat <<'EOF'\n{output}\nEOF\n")
+    stub.chmod(0o755)
+    return {'PATH': f'{stub.parent}{os.pathsep}{os.environ["PATH"]}'}
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestPlaybookWiring:
@@ -154,7 +314,7 @@ class TestServicesRole:
 
         script_tokens = {
             token for token in shlex.split(line.removeprefix('rsync_flags=(').removesuffix(')'))
-            if token.startswith('--exclude=') or token == '--omit-dir-times'
+            if token.startswith('--exclude=') or (token == '--omit-dir-times')
         }
 
         opts        = _task('services', 'Sync compose files to the NAS')['ansible.posix.synchronize']['rsync_opts']
@@ -179,13 +339,14 @@ class TestServicesRole:
 
     def test_only_the_secret_tasks_carry_the_secrets_tag(self) -> None:
         """
-        Test that the secrets tag reaches exactly the discovery, directory, and render tasks
+        Test that the secrets tag reaches exactly the discovery, directory, render, and Dozzle users-file tasks
         """
         tagged = {task['name'] for task in _tasks('services') if 'secrets' in task.get('tags', [])}
         assert tagged == {
             'Find per-service secret templates',
             'Create per-service secret directories',
             'Render per-service secret files',
+            "Render Dozzle's users file",
         }
 
     def test_secrets_render_to_private_env_files_from_the_discovered_templates(self) -> None:
@@ -344,102 +505,6 @@ class TestDockerRole:
         assert pihole.stat().st_mode & 0o777 == 0o775
 
 
-def _include_play(role: str) -> str:
-    """
-    Build a one-task localhost play from the production include of a role
-
-    The include keeps its production tags and apply block; only the role name is made bare so Ansible finds it through
-    ansible.cfg's roles_path when run from the repository root. Using the production include (not a copy) means a tag
-    change in the playbook is exercised by these tests.
-
-    :param role: role directory name, e.g. ``services``
-    :return: playbook YAML text
-    """
-    key     = 'ansible.builtin.include_role'
-    play    = yaml.safe_load(PLAYBOOK.read_text(encoding='utf-8'))[0]
-    include = next(task for task in play['tasks'] if task.get(key, {}).get('name') == f'roles/{role}')
-    include = {**include, key: {**include[key], 'name': role}}
-    return yaml.safe_dump([{'hosts': 'all', 'gather_facts': False, 'connection': 'local', 'tasks': [include]}])
-
-
-def _play_text(tasks: list[TaskDict]) -> str:
-    """
-    Wrap tasks in a one-play localhost playbook
-
-    :param tasks: task dicts, in the order they should run
-    :return: playbook YAML text
-    """
-    return yaml.safe_dump([{'hosts': 'all', 'gather_facts': False, 'connection': 'local', 'tasks': tasks}])
-
-
-def _task_play(role: str, *names: str) -> str:
-    """
-    Build a one-play localhost playbook from the named tasks of a role, exactly as the role defines them
-
-    :param role: role directory name
-    :param names: task names, in the order they should run
-    :return: playbook YAML text
-    """
-    return _play_text([_task(role, name) for name in names])
-
-
-def _run_play(tmp_path: Path, play: str, *args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
-    """
-    Run a one-play playbook against localhost with a throwaway vault password file
-
-    Skips the calling test when the ansible.posix collection is not installed.
-
-    :param tmp_path: scratch directory for the playbook and vault file
-    :param play: playbook YAML text
-    :param args: extra ansible-playbook arguments
-    :param env: extra environment variables, merged over the inherited environment
-    :return: tuple of (return code, combined stdout and stderr)
-    """
-    playbook = tmp_path / 'play.yml'
-    playbook.write_text(play, encoding='utf-8')
-
-    vault = tmp_path / 'vault-pass'
-    vault.write_text('unused\n', encoding='utf-8')
-
-    result = subprocess.run(
-        [str(ANSIBLE_PLAYBOOK), str(playbook), '-i', 'localhost,', *args],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=REPO_ROOT,
-        env={**os.environ, 'ANSIBLE_VAULT_PASSWORD_FILE': str(vault), 'ANSIBLE_NOCOLOR': '1', **(env or {})},
-        timeout=300,
-    )
-
-    output = result.stdout + result.stderr
-    if "couldn't resolve module/action 'ansible.posix" in output:
-        pytest.skip('ansible.posix is not installed: ansible-galaxy collection install -r roles/requirements.yml')
-    return result.returncode, output
-
-
-def _render_secrets(tmp_path: Path, source: Path, *extra_vars: str) -> tuple[int, str, Path]:
-    """
-    Run the production services include with only the secrets tag selected
-
-    :param tmp_path: scratch directory; the rendered tree lands in ``tmp_path / 'docker'``
-    :param source: directory standing in for the repository's services/ tree
-    :param extra_vars: ``name=value`` extra variables (vault values)
-    :return: tuple of (return code, combined output, target directory)
-    """
-    target = tmp_path / 'docker'
-    args: list[str] = [
-        '--tags', 'secrets',
-        '--diff',
-        '-e', f'services_source_dir={source}',
-        '-e', f'services_target_dir={target}',
-    ]
-    for var in extra_vars:
-        args += ['-e', var]
-
-    code, output = _run_play(tmp_path, _include_play('services'), *args)
-    return code, output, target
-
-
 @needs_ansible
 class TestTagSelection:
     """
@@ -461,6 +526,7 @@ class TestTagSelection:
         assert code == 0, output
         for task in ('Install rsync', 'Sync compose files', 'Render per-service secret files', 'Deploy all services'):
             assert task not in output, output
+
         assert not target.exists()
         assert 'Deploy the container services' not in output, output
 
@@ -483,14 +549,6 @@ class TestTagSelection:
         assert sorted(path.name for path in docker_dir.iterdir()) == ['.env', 'deploy.sh']
         for task in ('Create docker directory structure', 'Install Docker engine'):
             assert task not in output, output
-
-
-def _write(path: Path, text: str) -> None:
-    """
-    Write a file, creating its parent directories
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding='utf-8')
 
 
 @needs_ansible
@@ -542,7 +600,12 @@ class TestSecretsRender:
             if (path.parent / 'compose.yml').is_file()
         }
 
-        code, output, target = _render_secrets(tmp_path, SERVICES_DIR, 'pihole_web_password=hunter2-test-value')
+        code, output, target = _render_secrets(
+            tmp_path,
+            SERVICES_DIR,
+            'pihole_web_password=hunter2-test-value',
+            json.dumps({'dozzle_users': [DOZZLE_USER]}),  # enabled Dozzle requires its users
+        )
         assert code == 0, output
         assert {path.parent.name for path in target.glob('*/.env')} == enabled
 
@@ -559,26 +622,92 @@ class TestSecretsRender:
         assert not list(target.glob('*/.env'))
 
 
-def _stub_tool(tmp_path: Path, name: str, output: str) -> dict[str, str]:
+@needs_ansible
+class TestDozzleUsers:
     """
-    Put a fake executable that prints fixed text, whatever its arguments, first on PATH
+    End-to-end tests of the rendering of Dozzle's users file by the secrets tasks
+    """
+    def test_renders_a_private_parseable_file_without_echoing_the_hash(self, tmp_path: Path) -> None:
+        """
+        Test that vault users become a 0600 users.yml that parses back intact and never reaches the console
+        """
+        users: list[dict[str, str]] = [
+            {'username': 'admin',                           'password_hash': DOZZLE_HASH},
+            {'username': 'guest: odd', 'name': 'Guest "G"', 'password_hash': DOZZLE_HASH},
+        ]
+        code, output, target = _render_secrets(tmp_path, _dozzle_source(tmp_path), json.dumps({'dozzle_users': users}))
+        assert code == 0, output
 
-    :param tmp_path: scratch directory that receives the ``bin`` directory
-    :param name: executable name, e.g. ``smbd``
-    :param output: text the stub prints
-    :return: environment overrides for ``_run_play``
-    """
-    stub = tmp_path / 'bin' / name
-    _write(stub, f"#!/bin/sh\ncat <<'EOF'\n{output}\nEOF\n")
-    stub.chmod(0o755)
-    return {'PATH': f'{stub.parent}{os.pathsep}{os.environ["PATH"]}'}
+        users_file = target / 'dozzle' / 'users.yml'
+        assert yaml.safe_load(users_file.read_text(encoding='utf-8')) == {
+            'users': {
+                'admin':       {'name': 'admin',     'password': DOZZLE_HASH},
+                'guest: odd':  {'name': 'Guest "G"', 'password': DOZZLE_HASH},
+            },
+        }
+        assert users_file.stat().st_mode & 0o777 == 0o600
+        assert DOZZLE_HASH not in output
+
+    @pytest.mark.parametrize(
+        ('extra_var', 'reason'),
+        [
+            (None,                                                  'users undefined'),
+            (json.dumps({'dozzle_users': []}),                      'users empty'),
+            (json.dumps({'dozzle_users': [{'username': 'admin'}]}), 'hash missing'),
+            (BAD_USERS,                                             'hash is plaintext'),
+        ],
+    )
+    def test_refuses_missing_or_malformed_users(self, tmp_path: Path, extra_var: str | None, reason: str) -> None:
+        """
+        Test that an absent, empty or malformed dozzle_users fails the render instead of locking everyone out
+        """
+        code, output, target = _render_secrets(tmp_path, _dozzle_source(tmp_path), *([extra_var] if extra_var else []))
+
+        assert code != 0, reason
+        assert 'dozzle_users must be a non-empty list' in output, reason
+        assert 'hunter2'                           not in output, reason
+
+        assert not (target / 'dozzle' / 'users.yml').exists(), reason
+
+    def test_skips_a_disabled_dozzle(self, tmp_path: Path) -> None:
+        """
+        Test that without a Dozzle compose.yml nothing is rendered and dozzle_users is not required
+        """
+        source = _dozzle_source(tmp_path)
+        (source / 'dozzle' / 'compose.yml').rename(source / 'dozzle' / 'compose.yml.disabled')
+
+        code, output, target = _render_secrets(tmp_path, source)
+        assert code == 0, output
+        assert not (target / 'dozzle').exists()
 
 
-def _without_become(task: TaskDict) -> TaskDict:
+class TestDozzleCompose:
     """
-    Copy a production task minus ``become``, which a test without sudo cannot honour; nothing else changes
+    Tests for the contract between Dozzle's compose file and the users file the role renders
     """
-    return {key: value for key, value in task.items() if key != 'become'}
+    @pytest.fixture
+    def service(self) -> dict[str, Any]:  # Any: yaml-loaded compose structure
+        """
+        Load Dozzle's compose service definition
+        """
+        compose = yaml.safe_load((SERVICES_DIR / 'dozzle' / 'compose.yml').read_text(encoding='utf-8'))
+        return compose['services']['dozzle']
+
+    def test_login_is_on_and_reads_the_rendered_file(self, service: dict[str, Any]) -> None:
+        """
+        Test that simple auth is enabled and the rendered users.yml is mounted read-only at the path Dozzle reads
+        """
+        assert 'DOZZLE_AUTH_PROVIDER=simple' in service['environment']
+        assert './dozzle/users.yml:/data/users.yml:ro' in service['volumes']
+
+    def test_settings_survive_container_recreation(self, service: dict[str, Any]) -> None:
+        """
+        Test that /data is a named volume declared at the top level
+        """
+        compose = yaml.safe_load((SERVICES_DIR / 'dozzle' / 'compose.yml').read_text(encoding='utf-8'))
+
+        assert 'dozzle_data:/data' in service['volumes']
+        assert 'dozzle_data'       in compose['volumes']
 
 
 @needs_ansible
@@ -683,7 +812,7 @@ class TestRenderGroupCheck:
         code, output = self._run(tmp_path, [str(RENDER_GID + 1)])
         assert code != 0
         assert f'host render group is GID {RENDER_GID}' in output
-        assert str(RENDER_GID + 1) in output
+        assert str(RENDER_GID + 1)                      in output
 
     def test_real_compose_file_declares_group_add(self) -> None:
         """
