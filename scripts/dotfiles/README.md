@@ -2,8 +2,8 @@
 
 # Dotfiles Tools
 
-Helper tools for the layered dev-environment engine: `render.py` (settings files) and `markedit_sync.py` (MarkEdit's
-app-container config).
+Helper tools for the layered dev-environment engine: `render.py` (settings files), `markedit_sync.py` (MarkEdit's
+app-container config), and `rollback.sh` (undo a stow run).
 
 ## render.py
 
@@ -167,3 +167,38 @@ never written. A container that does not exist yet (MarkEdit never launched) is 
 Exit codes: `0` ok, `1` `pull` refused (uncommitted repo changes), `2` missing container (`pull`) or I/O error. The
 [`98-markedit`](../../bootstrap/README.md) bootstrap stage runs `push`; `run.py markedit-push` and `markedit-pull` wrap
 the two commands.
+
+## rollback.sh
+
+Undoes a stow run. It unstows packages from any layer (the repo root, then each overlay in the registry), moves rendered
+files aside, and puts back the files that `stow.sh --backup-conflicts` displaced. Nothing is deleted: rendered files
+move to `~/.dotfiles-backup/rollback-<UTC timestamp>/`, and the backup it restores from is never modified. Pair it with
+`scripts/snapshot/` to confirm that the machine is back to a recorded state.
+
+```
+rollback.sh [-n|--dry-run] [--unrender] [--unrender-target TARGET]... [--unstow PACKAGE]... [--restore-backup DIR]...
+```
+
+| Flag                       | Effect                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--unstow PACKAGE`         | `stow -D` the package from the first layer that provides it; repeatable                                    |
+| `--unrender`               | Move every rendered regular file (`render.py --list-targets`) aside after the unstows                      |
+| `--unrender-target TARGET` | Limit `--unrender` to the named target (a `$HOME`-relative path as `--list-targets` prints it); repeatable |
+| `--restore-backup DIR`     | Copy files from a `~/.dotfiles-backup/<stamp>` directory back to `$HOME` where nothing exists; repeatable  |
+| `-n`, `--dry-run`          | List the unstows via `stow -n -v -D` and what would be moved or restored; change nothing                   |
+
+Steps run in a fixed order: unstows, unrender, removal of emptied directories, backup restore. The removal step exists
+because `stow.sh` stows with `--no-folding`, so an unstow leaves empty real directories behind; `rmdir` skips any
+directory that still has content, and a symlinked directory is never touched.
+
+Everything is validated before anything changes: GNU `stow` must be installed; package names must be non-empty, contain
+no `/`, and not start with `-` or `.`; each package must exist in a layer; each `--unrender-target` must be listed by
+`render.py --list-targets`; each `--restore-backup` directory must lie strictly inside `~/.dotfiles-backup`. A failure
+exits `1` with nothing changed. If a step fails mid-run, the script prints `rollback incomplete` with what was already
+unstowed and a retry line, then exits `1`.
+
+An existing path is never overwritten by a restore, and neither is a path below a symlinked directory (`cp` would write
+through the link). Use `--unrender-target` to roll back one rendered file (`--unrender-target .claude/settings.json`);
+bare `--unrender` moves every rendered file. The overlay registry is read from `DOTFILES_OVERLAYS_FILE` (default
+`~/.config/dotfiles/overlays`). Tests:
+[`tests/unit/bootstrap/test_rollback.py`](../../tests/unit/bootstrap/test_rollback.py).

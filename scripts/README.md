@@ -9,7 +9,7 @@ utilities, codebase maintenance, and the NAS deploy script.
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | [`codebase/`](codebase/)     | `update_gitignore.py`: refreshes the generated `.gitignore` block (scheduled)         |
 | [`docs_audit/`](docs_audit/) | `docs_audit` package: deterministic per-directory README audit (`run.py docs-audit`)  |
-| [`dotfiles/`](dotfiles/)     | `render.py`: merges settings fragments across layers                                  |
+| [`dotfiles/`](dotfiles/)     | `render.py` merges settings fragments across layers; `rollback.sh` undoes a stow run  |
 | [`env/`](env/)               | `loadenv.py`, `python_diagnostic.py`, `venvshell.py`: Python environment utilities    |
 | [`hooks/`](hooks/)           | prek hook scripts and `uv-public.sh`, the public-index `uv` wrapper                   |
 | [`install/`](install/)       | `install_uv.py`, `install_hatch.py`: standalone tool installers                       |
