@@ -1,0 +1,13 @@
+---
+services:
+  dozzle:
+    image: amir20/dozzle:v11.6.3
+    container_name: dozzle
+    restart: unless-stopped
+    environment:
+      # Read logs through docker-proxy instead of mounting the Docker socket: the proxy allows only the read-only
+      # endpoints Dozzle needs (containers, events, info, version), so a compromise of this UI cannot start, stop or
+      # exec into a container.
+      - DOCKER_HOST=tcp://docker-proxy:2375
+    ports:
+      - "8088:8080"
