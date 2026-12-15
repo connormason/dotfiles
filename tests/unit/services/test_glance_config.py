@@ -16,6 +16,11 @@ ROOT_FILE  = CONFIG_DIR / 'glance.yml'
 INCLUDE_RE = re.compile(r'^[ \t]*-?[ \t]*\$include:\s*(\S+)\s*$', re.MULTILINE)
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
 def _included_files() -> list[Path]:
     """
     Return the files glance.yml pulls in with ``$include``
@@ -34,6 +39,11 @@ def _splice(root: str, base: Path) -> str:
         return '\n'.join(indent + line for line in lines)
 
     return INCLUDE_RE.sub(expand, root)
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestGlanceIncludes:
