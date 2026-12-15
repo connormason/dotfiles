@@ -6,13 +6,34 @@ Helper tools for the layered dev-environment engine: `render.py` (settings files
 app-container config), `rollback.sh` (undo a stow run), and `snapshot.py` (record and diff the managed state of
 `$HOME`).
 
-## render.py
+<!-- mdformat-toc start --slug=github --maxlevel=3 --minlevel=2 -->
+
+- [render.py](#renderpy)
+  - [Targets](#targets)
+  - [Merge semantics](#merge-semantics)
+  - [`$unmanaged`](#unmanaged)
+  - [Drift guard](#drift-guard)
+  - [Writes](#writes)
+  - [Usage](#usage)
+  - [Worked example](#worked-example)
+- [markedit_sync.py](#markedit_syncpy)
+- [rollback.sh](#rollbacksh)
+- [snapshot.py](#snapshotpy)
+  - [What a snapshot records](#what-a-snapshot-records)
+  - [Redaction](#redaction)
+  - [Known limits](#known-limits)
+  - [Snapshot usage](#snapshot-usage)
+  - [Typical workflows](#typical-workflows)
+
+<!-- mdformat-toc end -->
+
+## render.py<a name="renderpy"></a>
 
 Renders JSON settings files from per-layer fragments. Each layer (the base repo first, then each overlay registered via
 `bootstrap/lib.sh`) may provide `render/<target>.json`. Fragments deep-merge in layer order into a **real file** at the
 target's path; a drift guard refuses to overwrite edits made in the app since the last render.
 
-### Targets
+### Targets<a name="targets"></a>
 
 | Target   | OS         | Rendered file                                           |
 | -------- | ---------- | ------------------------------------------------------- |
@@ -26,7 +47,7 @@ On an OS a target does not apply to, a default run skips it and naming it explic
 prints every target, so stow ownership is OS-independent. `DOTFILES_OS` (`darwin` or `linux`) overrides OS detection,
 like `dotfiles_os` in `bootstrap/lib.sh`.
 
-### Merge semantics
+### Merge semantics<a name="merge-semantics"></a>
 
 | Value type | Rule                                                                 |
 | ---------- | -------------------------------------------------------------------- |
@@ -37,14 +58,14 @@ like `dotfiles_os` in `bootstrap/lib.sh`.
 
 Output is deterministic: sorted keys, 2-space indent, trailing newline.
 
-### `$unmanaged`
+### `$unmanaged`<a name="unmanaged"></a>
 
 A fragment's top-level `"$unmanaged"` is a list of top-level key names owned by the app or an installer. The lists merge
 across layers. Those keys are never written from fragments, are preserved from the live file on render, and are ignored
 by drift and `--check` comparison. A key that a fragment sets but that is also listed in `$unmanaged` is dropped from
 the render with a warning on stderr.
 
-### Drift guard
+### Drift guard<a name="drift-guard"></a>
 
 The last managed render is stored as `${XDG_STATE_HOME:-~/.local/state}/dotfiles/render/<target>.json`. A missing state
 file is treated as absent silently (the normal first-render case); an empty, corrupt, unreadable, or non-object one is
@@ -55,7 +76,7 @@ from **both** the stored last render and the new render. A drifted target is ref
 valid JSON but not an object, is refused with a matching message. A pre-existing file equal to the new render is adopted
 without `--force`.
 
-### Writes
+### Writes<a name="writes"></a>
 
 The target and its state file are written atomically through a temp file in the same directory followed by a replace. An
 existing target's mode is preserved; the state file is always written 0600, which also repairs an unreadable one. A
@@ -65,7 +86,7 @@ reported and the mode of the link's target is inherited when it exists.
 All requested targets are composed and validated before any is written: one malformed fragment exits `2` with nothing
 rendered.
 
-### Usage
+### Usage<a name="usage"></a>
 
 ```
 render.py [TARGET…] [--diff | --check | --list-targets] [--force] [--repo PATH] [-v]
@@ -83,7 +104,7 @@ render.py [TARGET…] [--diff | --check | --list-targets] [--force] [--repo PATH
 Exit codes: `0` ok / in sync, `1` drift refused or out of sync (the maximum across targets), `2` configuration or I/O
 error (bad fragment, unknown target, missing overlay, unreadable or unwritable path, bash unavailable).
 
-### Worked example
+### Worked example<a name="worked-example"></a>
 
 Base `render/claude.json`:
 
@@ -136,7 +157,7 @@ Rendered `~/.claude/settings.json` (an existing `installMethod` key in the live 
 }
 ```
 
-## markedit_sync.py
+## markedit_sync.py<a name="markedit_syncpy"></a>
 
 Copies MarkEdit's hand-written configuration between [`app-containers/markedit/`](../../app-containers/README.md) and
 the app's sandboxed container (`~/Library/Containers/app.cyan.markedit/Data/Documents/`). Stow cannot manage these
@@ -169,7 +190,7 @@ Exit codes: `0` ok, `1` `pull` refused (uncommitted repo changes), `2` missing c
 [`98-markedit`](../../bootstrap/README.md) bootstrap stage runs `push`; `run.py markedit-push` and `markedit-pull` wrap
 the two commands.
 
-## rollback.sh
+## rollback.sh<a name="rollbacksh"></a>
 
 Undoes a stow run. It unstows packages from any layer (the repo root, then each overlay in the registry), moves rendered
 files aside, and puts back the files that `stow.sh --backup-conflicts` displaced. Nothing is deleted: rendered files
@@ -204,13 +225,13 @@ bare `--unrender` moves every rendered file. The overlay registry is read from `
 `~/.config/dotfiles/overlays`). Tests:
 [`tests/unit/bootstrap/test_rollback.py`](../../tests/unit/bootstrap/test_rollback.py).
 
-## snapshot.py
+## snapshot.py<a name="snapshotpy"></a>
 
 Records and compares the dotfiles-managed state of `$HOME`, so a change to the engine, a stow package, an overlay, or a
 bootstrap stage can be checked for side effects and, with [`rollback.sh`](rollback.sh), undone. `snapshot.py` is
 stdlib-only; run it through `run.py snapshot` / `run.py snapshot-diff`.
 
-### What a snapshot records
+### What a snapshot records<a name="what-a-snapshot-records"></a>
 
 A snapshot is one JSON document whose `entries` map flat `section:key` names to strings.
 
@@ -269,7 +290,7 @@ Details that decide what a diff means:
   `/opt/homebrew/Caskroom/claude-code/2.0.14/claude`); it is the bare resolved path when neither name contains a dotted
   version, and `<unavailable>` when `claude` is not on `PATH`.
 
-### Redaction
+### Redaction<a name="redaction"></a>
 
 Secret values are never written deliberately, but redaction is a stack of pattern-based scrubbers, and which ones run
 depends on the section. The protections are:
@@ -363,7 +384,7 @@ and rendered target is hashed as well, except targets whose path collides with a
 npm, pip, uv, git, ssh, and `.zshrc.local` files) can contain credentials. A hash is not practically reversible for a
 high-entropy token, but it is recorded.
 
-### Known limits
+### Known limits<a name="known-limits"></a>
 
 Redacted values are invisible to a diff by design. A secret-named value that changes is `<redacted>` on both sides, so
 `snapshot-diff` reports nothing for it; only the `paths:` hash of the file that holds it (when that file is a managed
@@ -402,7 +423,7 @@ a secret word and `jar` is not a location word; and names that merely contain a 
 Treat snapshot files as private: they are written with mode `0600` (inside a label directory created `0700`), and must
 never be committed or shared. Audit a new baseline before relying on it.
 
-### Snapshot usage
+### Snapshot usage<a name="snapshot-usage"></a>
 
 `snapshot` and `snapshot-diff` are `run.py`-only commands (they take positional labels, so the generated Makefile has no
 target for them):
@@ -469,7 +490,7 @@ summary count. Only added, removed, and changed entries make the exit code `1`.
 An allowlist is a JSON file, `{"ignore": ["fnmatch-pattern", ...]}`. Patterns match entry keys case-sensitively, such as
 `paths:.zshrc` or `env:FOO*`; ignored differences are counted in the summary but not listed.
 
-### Typical workflows
+### Typical workflows<a name="typical-workflows"></a>
 
 The command pair answers one question: did this change alter anything else on the machine?
 
