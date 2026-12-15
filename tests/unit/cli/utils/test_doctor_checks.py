@@ -372,7 +372,9 @@ class TestDoctorCommand:
         Test that every Dotfiles command is registered under the Dotfiles group
         """
         group = get_commands(by_group=True)['Dotfiles']
-        assert set(group) == {'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude'}
+        assert set(group) == {
+            'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude', 'snapshot', 'snapshot-diff',
+        }
 
 
 class TestForwarding:

@@ -14,6 +14,7 @@ utilities, codebase maintenance, and the NAS deploy script.
 | [`hooks/`](hooks/)           | prek hook scripts and `uv-public.sh`, the public-index `uv` wrapper                   |
 | [`install/`](install/)       | `install_uv.py`, `install_hatch.py`: standalone tool installers                       |
 | [`nas/`](nas/)               | `deploy-services.sh` (syncs `services/` to the NAS), `arr_setup.py` (provisions arrs) |
+| [`snapshot/`](snapshot/)     | `snapshot.py`: records and diffs the managed state of `$HOME` (`run.py snapshot`)     |
 | [`utility/`](utility/)       | `generate_completions.py`, `summarize_stow.awk`                                       |
 
 [`STYLE-GUIDE.md`](STYLE-GUIDE.md) documents the console-output and argparse conventions these scripts share; `run.py`
@@ -28,3 +29,4 @@ is its reference implementation.
 - [Hook scripts](hooks/README.md)
 - [Install scripts](install/README.md)
 - [NAS scripts](nas/README.md)
+- [Snapshot](snapshot/README.md)

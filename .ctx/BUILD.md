@@ -122,8 +122,9 @@ python3 run.py medialink once --dry-run
 
 ## Layered Dev Environment (`run.py` Dotfiles group)
 
-`bootstrap`, `stow`, `render`, `markedit-push`, and `markedit-pull` wrap `bootstrap/bootstrap.sh`, `stow.sh`,
-`scripts/dotfiles/render.py`, and `scripts/dotfiles/markedit_sync.py`; `doctor`
+`bootstrap`, `stow`, `render`, `markedit-push`, `markedit-pull`, `snapshot`, and `snapshot-diff` wrap
+`bootstrap/bootstrap.sh`, `stow.sh`, `scripts/dotfiles/render.py`, `scripts/dotfiles/markedit_sync.py`, and
+`scripts/snapshot/snapshot.py`; `doctor`
 and `track-claude` run their own logic in `run.py`; `test` and its `test-*` siblings run subsets of the suite through
 the uv wrapper. (`doctor` belongs to the Setup & Environment group and `bootstrap` to Bootstrap & Deploy; the grouping is only the help layout.) See [`docs/RUN_PY_REFERENCE.md`](../docs/RUN_PY_REFERENCE.md) for options. They are stdlib-only, so bare
 `python3 run.py <command>` works (see the note above).
@@ -152,6 +153,11 @@ python3 run.py doctor --fix
 
 # Move local ~/.claude agents/commands/skills/hooks/rules into stow/claude and restow (--dry-run previews)
 python3 run.py track-claude
+
+# Record the managed state of $HOME under a label, change something, record again, and diff (exit 1 on differences)
+python3 run.py snapshot before-change
+python3 run.py snapshot after-change
+python3 run.py snapshot-diff before-change after-change
 
 # Run the unit tests not marked slow through the public-index uv wrapper (PATH... narrows the target)
 python3 run.py test

@@ -173,7 +173,7 @@ the two commands.
 Undoes a stow run. It unstows packages from any layer (the repo root, then each overlay in the registry), moves rendered
 files aside, and puts back the files that `stow.sh --backup-conflicts` displaced. Nothing is deleted: rendered files
 move to `~/.dotfiles-backup/rollback-<UTC timestamp>/`, and the backup it restores from is never modified. Pair it with
-`scripts/snapshot/` to confirm that the machine is back to a recorded state.
+[`../snapshot/`](../snapshot/README.md) to confirm that the machine is back to a recorded state.
 
 ```
 rollback.sh [-n|--dry-run] [--unrender] [--unrender-target TARGET]... [--unstow PACKAGE]... [--restore-backup DIR]...

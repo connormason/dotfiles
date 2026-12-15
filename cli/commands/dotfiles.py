@@ -1,5 +1,5 @@
 """
-Dotfiles commands (stow, render, markedit-push, markedit-pull, track-claude)
+Dotfiles commands (stow, render, markedit-push, markedit-pull, track-claude, snapshot, snapshot-diff)
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from cli.infra.command import Command
 from cli.infra.config import CLAUDE_STOW_DIR
 from cli.infra.config import MARKEDIT_SYNC_SCRIPT
 from cli.infra.config import RENDER_SCRIPT
+from cli.infra.config import SNAPSHOT_SCRIPT
 from cli.infra.config import STOW_SCRIPT
 from cli.infra.config import ExitCode
 from cli.utils.claude import CLAUDE_CONFIG_DIR
@@ -36,6 +37,8 @@ __all__ = [
     'MarkeditPullCommand',
     'MarkeditPushCommand',
     'RenderCommand',
+    'SnapshotCommand',
+    'SnapshotDiffCommand',
     'StowCommand',
     'TrackClaudeCommand',
 ]
@@ -54,6 +57,8 @@ TRACK_CLAUDE_PREFLIGHT_LINES: int = 8
 #   - markedit-push: Copy the tracked MarkEdit config into the app's sandboxed container
 #   - markedit-pull: Copy in-app MarkEdit config edits back into the repo
 #   - track-claude:  Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
+#   - snapshot:      Record the dotfiles-managed machine state under a label (scripts/snapshot/snapshot.py)
+#   - snapshot-diff: Compare two snapshots; exit 1 on differences
 # ==================================================================================================
 
 
@@ -464,3 +469,112 @@ class TrackClaudeCommand(Command):
         printf('')
         printf(f'✅ Ingested {moved} file(s). Review and commit them:', fg='bright_green', bold=True)
         printf(style('git add stow/claude/.claude && git commit', fg='bright_magenta'), indent=3)
+
+
+class SnapshotCommand(Command):
+    """
+    Record a snapshot of the dotfiles-managed machine state (scripts/snapshot/snapshot.py)
+    """
+    name:        ClassVar[str]  = 'snapshot'
+    group:       ClassVar[str]  = 'Dotfiles'
+    script_only: ClassVar[bool] = True
+
+    class Args(argparse.Namespace):
+        label:        str           # positional arg "LABEL"
+        probe_remote: list[str]     # --probe-remote
+        ssh_host:     list[str]     # --ssh-host
+        force:        bool          # --force
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            'label',
+            help='Snapshot label, for example before-engine-change',
+        )
+        parser.add_argument(
+            '--probe-remote',
+            action='append',
+            metavar='NAME=URL',
+            help='Git identity probe remote (repeatable; replaces the defaults)',
+        )
+        parser.add_argument(
+            '--ssh-host',
+            action='append',
+            metavar='HOST',
+            help='Host to resolve with ssh -G (repeatable; replaces github.com)',
+        )
+        parser.add_argument(
+            '--force',
+            action='store_true',
+            help='Replace an existing snapshot with the same label',
+        )
+
+    def run(self, args: Args) -> None:
+        cmd: list[str] = [sys.executable, str(SNAPSHOT_SCRIPT), 'take', args.label]
+        for item in args.probe_remote or []:
+            cmd += ['--probe-remote', item]
+        for host in args.ssh_host or []:
+            cmd += ['--ssh-host', host]
+        if args.force:
+            cmd.append('--force')
+
+        banner(f'📸 Taking snapshot {style(args.label, fg="bright_white", bold=True)}...')
+        result = shell_command(cmd, check=False)
+        if result.returncode != ExitCode.SUCCESS:
+            printf('')
+            printf(f'❌ Snapshot {args.label} failed', fg='bright_red', bold=True)
+        sys.exit(result.returncode)
+
+
+class SnapshotDiffCommand(Command):
+    """
+    Compare two machine-state snapshots (exit 0 identical, 1 differences, 2 error)
+    """
+    name:        ClassVar[str]  = 'snapshot-diff'
+    group:       ClassVar[str]  = 'Dotfiles'
+    script_only: ClassVar[bool] = True
+
+    class Args(argparse.Namespace):
+        before:              str            # positional arg "BEFORE"
+        after:               str            # positional arg "AFTER"
+        allowlist:           str | None     # --allowlist
+        allow_mixed_context: bool           # --allow-mixed-context
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            'before',
+            help='Earlier snapshot label or path to a snapshot.json',
+        )
+        parser.add_argument(
+            'after',
+            help='Later snapshot label or path to a snapshot.json',
+        )
+        parser.add_argument(
+            '--allowlist',
+            metavar='FILE',
+            help='JSON file {"ignore": [patterns]} of allowed differences',
+        )
+        parser.add_argument(
+            '--allow-mixed-context',
+            action='store_true',
+            help='Compare snapshots taken inside and outside Claude Code',
+        )
+
+    def run(self, args: Args) -> None:
+        cmd: list[str] = [sys.executable, str(SNAPSHOT_SCRIPT), 'diff', args.before, args.after]
+        if args.allowlist:
+            cmd += ['--allowlist', args.allowlist]
+        if args.allow_mixed_context:
+            cmd.append('--allow-mixed-context')
+
+        before, after = (style(ref, fg='bright_white') for ref in (args.before, args.after))
+        banner(f'🔎 Comparing snapshots {before} → {after}...')
+        result = shell_command(cmd, check=False)
+
+        printf('')
+        if result.returncode == ExitCode.SUCCESS:
+            printf('✅ Snapshots match', fg='bright_green', bold=True)
+        elif result.returncode == ExitCode.COMMAND_FAILED:
+            printf('🟡 Snapshots differ', fg='bright_yellow', bold=True)
+        else:
+            printf('❌ Snapshot comparison failed', fg='bright_red', bold=True)
+        sys.exit(result.returncode)

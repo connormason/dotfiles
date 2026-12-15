@@ -60,6 +60,7 @@ __all__ = [
     'SCRIPT_HELP_COL_SPACING',
     'SCRIPT_PATH',
     'SERVICES_DIR',
+    'SNAPSHOT_SCRIPT',
     'STOW_DIR',
     'STOW_SCRIPT',
     'TESTS_DIR',
@@ -243,6 +244,8 @@ INVENTORY_REPO_URL:         str  = os.getenv(INVENTORY_REPO_URL_ENVVAR, INVENTOR
 #         install_uv.py             INSTALLER_SCRIPTS['uv']
 #       nas/
 #         deploy-services.sh        NAS_DEPLOY_SCRIPT
+#       snapshot/
+#         snapshot.py               SNAPSHOT_SCRIPT
 #       utility/
 #     services/                     SERVICES_DIR
 #       homeassistant/
@@ -297,6 +300,7 @@ DIAGNOSTIC_SCRIPT_PATH: Path = SCRIPTS_DIR / 'env' / 'python_diagnostic.py'
 VENVSHELL_SCRIPT_PATH:  Path = SCRIPTS_DIR / 'env' / 'venvshell.py'
 UV_PUBLIC_SCRIPT:       Path = SCRIPTS_DIR / 'hooks' / 'uv-public.sh'
 NAS_DEPLOY_SCRIPT:      Path = SCRIPTS_DIR / 'nas' / 'deploy-services.sh'
+SNAPSHOT_SCRIPT:        Path = SCRIPTS_DIR / 'snapshot' / 'snapshot.py'
 
 InstallableTool = Literal['hatch', 'uv']
 INSTALLER_SCRIPTS: dict[InstallableTool, Path] = {

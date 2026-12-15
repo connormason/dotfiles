@@ -152,6 +152,7 @@ Configures the home NAS server with:
 | [`scripts/`](scripts/)                   | Render tool, prek hooks, tool installers, Python env scripts, NAS deploy script | [scripts/README.md](scripts/README.md)                   |
 | [`scripts/codebase/`](scripts/codebase/) | Scheduled `.gitignore` refresh script and the update workflows' setup           | [scripts/codebase/README.md](scripts/codebase/README.md) |
 | [`scripts/nas/`](scripts/nas/)           | Syncs `services/` to the NAS and runs `deploy.sh` (CI and `run.py nas-deploy`)  | [scripts/nas/README.md](scripts/nas/README.md)           |
+| [`scripts/snapshot/`](scripts/snapshot/) | Records and diffs the managed state of `$HOME` (`run.py snapshot`)              | [scripts/snapshot/README.md](scripts/snapshot/README.md) |
 | [`playbooks/`](playbooks/)               | NAS Ansible playbook and execution guide                                        | [playbooks/README.md](playbooks/README.md)               |
 | [`roles/`](roles/)                       | Ansible roles for the NAS                                                       | [roles/README.md](roles/README.md)                       |
 | [`services/`](services/)                 | Docker Compose definitions for the NAS stack                                    | [services/README.md](services/README.md)                 |
