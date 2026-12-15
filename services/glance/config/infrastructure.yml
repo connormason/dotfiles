@@ -59,6 +59,10 @@
               url: http://smokeping.local
               check-url: http://smokeping:80/smokeping/
               icon: di:smokeping
+            - title: Dozzle
+              url: http://dozzle.local
+              check-url: http://dozzle:8080/healthcheck
+              icon: di:dozzle
             - title: FlareSolverr
               url: http://flaresolverr:8191/health
               icon: di:flaresolverr

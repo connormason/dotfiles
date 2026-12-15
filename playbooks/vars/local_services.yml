@@ -12,3 +12,4 @@ local_services_default:
   - {name: transmission, port: 9091}
   - {name: filebrowser, port: 80}
   - {name: smokeping, port: 80}
+  - {name: dozzle, port: 8080}
