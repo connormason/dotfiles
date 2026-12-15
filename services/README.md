@@ -464,12 +464,33 @@ discloses container details, including environment variables, to anything on the
 `8088`). It does not mount the Docker socket: `DOCKER_HOST=tcp://docker-proxy:2375` sends it through
 [`docker-proxy`](#docker-proxy), whose read-only slice (`containers`, `events`, `info`, `version`; `POST=0`) covers
 everything Dozzle needs for viewing logs and none of its start, stop or shell features, so those stay unavailable.
-Dozzle keeps no state, has no login (anyone on the LAN can read every container's logs, which may include secrets echoed
-by an application) and needs no volume.
+Anyone on the LAN could otherwise read every container's logs, which may include secrets an application echoes, so
+`DOZZLE_AUTH_PROVIDER=simple` puts a login in front (a session lasts 168 hours). The users come from `dozzle_users` in
+the inventory vault, which the [`services`](../roles/services/README.md) role renders from
+[`dozzle/users.yml.j2`](dozzle/users.yml.j2) to `~/docker/dozzle/users.yml` (mode `0600`); compose mounts it read-only
+at `/data/users.yml`. Settings saved from the UI live in the named volume `dozzle_data`, which no backup job covers.
 
-**Clarifications needed:** whether the `http://dozzle:8080/healthcheck` URL that Glance polls exists in `v11.6.3`, and
-whether that version works through the proxy with only the endpoints enabled today. Neither could be verified without
-the NAS; check `docker logs dozzle` after the first deploy and add the missing proxy flag if it reports a denied call.
+```yaml
+# inventory vault
+dozzle_users:
+  - username: admin
+    name: Admin # optional, defaults to the username
+    password_hash: $2a$11$...   # single-quoted: a bcrypt hash is full of "$"
+```
+
+Generate a hash with `docker run -it --rm amir20/dozzle generate <username>` (it prompts for the password, so it stays
+out of shell history) and copy the value after `password:`. Omit `email`: Dozzle sends it to Gravatar for avatars.
+
+The render fails unless `dozzle_users` is a non-empty list of users with bcrypt hashes, because an empty list would lock
+everyone out. **First deploy: render before CI deploys.** Docker creates a directory at a bind-mount source that does
+not exist, so the file must be on the NAS before the service starts (see [Secrets](#secrets)):
+
+```bash
+python3 run.py nas-provision --tags secrets
+```
+
+To add or change a user, edit the vault, run the same command, then `docker restart dozzle`: the render replaces the
+file, and a single-file bind mount keeps showing the old one until the container restarts (as with the Caddyfile).
 
 ### `filebrowser`<a name="filebrowser"></a>
 
@@ -591,6 +612,11 @@ renders its `.env` (see the first deploy note below). `pihole` is disabled, so n
 rsync never deletes, a service disabled after it was deployed keeps its NAS `compose.yml` (so `deploy.sh all` keeps
 deploying it), but its `.env` is no longer re-rendered, since the role checks the `compose.yml` in the controller's
 checkout. Rotate such a service's secret only after removing the NAS copy.
+
+**Dozzle's users file.** [`dozzle`](#dozzle) is the one service whose secret is not an environment variable: the
+`services` role also renders `services/dozzle/users.yml.j2` to `~/docker/dozzle/users.yml` (mode `0600`) from the vault
+variable `dozzle_users`, under the same `secrets` tag and the same enabled-only rule, and fails when the variable is
+missing or malformed.
 
 **First deploy of a service with an `env.j2`: render before CI deploys.** The CI deploy renders nothing, and `deploy.sh`
 fails the service with `env file …/<svc>/.env not found` when the file is absent, so a push that adds such a service
