@@ -4,17 +4,18 @@ Generate comprehensive, GitHub-optimized per-module documentation for a Python p
 
 ## Instructions
 
-1. Load and follow the `docs-bootstrap` skill (read `skills/docs-bootstrap/SKILL.md`)
+1. Invoke the `docs-bootstrap` skill (`~/.claude/skills/docs-bootstrap/SKILL.md`)
 2. Read the reference files:
-   - `skills/docs-bootstrap/references/templates.md` — README templates with Mermaid diagrams, collapsible sections,
-     badges, and navigation patterns
-   - `skills/docs-bootstrap/references/api-extraction.md` — Python public API extraction methodology
+   - `~/.claude/skills/docs-bootstrap/references/templates.md` — README templates with Mermaid diagrams, collapsible
+     sections, badges, and navigation patterns
+   - `~/.claude/skills/docs-bootstrap/references/api-extraction.md` — Python public API extraction methodology
 3. Delegate complex module documentation to the `docs-architect` agent
 4. Execute the skill's phases systematically, tracking progress with TodoWrite
 
 ## Key Requirements
 
-- **Mermaid diagrams**: Class hierarchies, data flows, and module dependency graphs (rendered natively by GitHub)
+- **Mermaid diagrams**: Only where they clarify non-trivial architecture (class hierarchies, multi-step flows,
+  dependency graphs); never by default
 - **API quick-reference tables**: Every public symbol with signature and one-line description
 - **Collapsible sections**: `<details>` for method-level detail and extended examples
 - **Breadcrumb navigation**: Every sub-README links back up the directory tree
@@ -25,4 +26,4 @@ Generate comprehensive, GitHub-optimized per-module documentation for a Python p
 ## Output
 
 A hierarchy of README.md files throughout the project that provides complete, accurate, navigable documentation
-optimized for the GitHub web interface. Every directory containing Python code gets a README.
+optimized for the GitHub web interface. Every code directory (source beyond an empty `__init__.py`) gets a README.
