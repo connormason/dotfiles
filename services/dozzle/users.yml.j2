@@ -1,0 +1,9 @@
+---
+# Rendered by the `services` Ansible role from dozzle_users (inventory vault); edits made on the NAS are overwritten.
+# to_json quotes every value, so a "$" in a bcrypt hash or a ":" in a name cannot change how the YAML parses.
+users:
+{% for user in dozzle_users %}
+  {{ user.username | to_json }}:
+    name: {{ (user.name | default(user.username)) | to_json }}
+    password: {{ user.password_hash | to_json }}
+{% endfor %}

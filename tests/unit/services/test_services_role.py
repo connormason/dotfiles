@@ -3,6 +3,7 @@ Structural tests for the services role and its place in the NAS playbook (no NAS
 """
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -24,6 +25,11 @@ SERVICES_DIR     = REPO_ROOT / 'services'
 needs_ansible = pytest.mark.skipif(not ANSIBLE_PLAYBOOK.exists(), reason='ansible-playbook not in this environment')
 
 TaskDict = dict[str, Any]  # Any: heterogeneous, yaml-loaded task structure
+
+# The bcrypt example from Dozzle's own documentation: well-formed, and not anyone's password
+DOZZLE_HASH = '$2a$11$9ho4vY2LdJ/WBopFcsAS0uORC0x2vuFHQgT/yBqZyzclhHsoaIkzK'
+DOZZLE_USER = {'username': 'admin', 'password_hash': DOZZLE_HASH}
+BAD_USERS   = json.dumps({'dozzle_users': [{'username': 'a', 'password_hash': 'hunter2'}]})  # pragma: allowlist secret
 
 
 def _flatten(tasks: list[TaskDict]) -> list[TaskDict]:
@@ -179,13 +185,14 @@ class TestServicesRole:
 
     def test_only_the_secret_tasks_carry_the_secrets_tag(self) -> None:
         """
-        Test that the secrets tag reaches exactly the discovery, directory, and render tasks
+        Test that the secrets tag reaches exactly the discovery, directory, render, and Dozzle users-file tasks
         """
         tagged = {task['name'] for task in _tasks('services') if 'secrets' in task.get('tags', [])}
         assert tagged == {
             'Find per-service secret templates',
             'Create per-service secret directories',
             'Render per-service secret files',
+            "Render Dozzle's users file",
         }
 
     def test_secrets_render_to_private_env_files_from_the_discovered_templates(self) -> None:
@@ -542,7 +549,12 @@ class TestSecretsRender:
             if (path.parent / 'compose.yml').is_file()
         }
 
-        code, output, target = _render_secrets(tmp_path, SERVICES_DIR, 'pihole_web_password=hunter2-test-value')
+        code, output, target = _render_secrets(
+            tmp_path,
+            SERVICES_DIR,
+            'pihole_web_password=hunter2-test-value',
+            json.dumps({'dozzle_users': [DOZZLE_USER]}),  # enabled Dozzle requires its users
+        )
         assert code == 0, output
         assert {path.parent.name for path in target.glob('*/.env')} == enabled
 
@@ -557,6 +569,103 @@ class TestSecretsRender:
         code, output, target = _render_secrets(tmp_path, source)
         assert code == 0, output
         assert not list(target.glob('*/.env'))
+
+
+def _dozzle_source(tmp_path: Path) -> Path:
+    """
+    Build a services/ tree holding only the real Dozzle compose file and users template
+    """
+    source = tmp_path / 'services'
+    for name in ('compose.yml', 'users.yml.j2'):
+        _write(source / 'dozzle' / name, (SERVICES_DIR / 'dozzle' / name).read_text(encoding='utf-8'))
+    return source
+
+
+@needs_ansible
+class TestDozzleUsers:
+    """
+    End-to-end tests of the rendering of Dozzle's users file by the secrets tasks
+    """
+    def test_renders_a_private_parseable_file_without_echoing_the_hash(self, tmp_path: Path) -> None:
+        """
+        Test that vault users become a 0600 users.yml that parses back intact and never reaches the console
+        """
+        users = [
+            {'username': 'admin', 'password_hash': DOZZLE_HASH},
+            {'username': 'guest: odd', 'name': 'Guest "G"', 'password_hash': DOZZLE_HASH},
+        ]
+        code, output, target = _render_secrets(tmp_path, _dozzle_source(tmp_path), json.dumps({'dozzle_users': users}))
+        assert code == 0, output
+
+        users_file = target / 'dozzle' / 'users.yml'
+        assert yaml.safe_load(users_file.read_text(encoding='utf-8')) == {
+            'users': {
+                'admin':       {'name': 'admin',     'password': DOZZLE_HASH},
+                'guest: odd':  {'name': 'Guest "G"', 'password': DOZZLE_HASH},
+            },
+        }
+        assert users_file.stat().st_mode & 0o777 == 0o600
+        assert DOZZLE_HASH not in output
+
+    @pytest.mark.parametrize(
+        ('extra_var', 'reason'),
+        [
+            (None,                                                                         'users undefined'),
+            (json.dumps({'dozzle_users': []}),                                             'users empty'),
+            (json.dumps({'dozzle_users': [{'username': 'admin'}]}),                        'hash missing'),
+            (BAD_USERS,                                                                     'hash is plaintext'),
+        ],
+    )
+    def test_refuses_missing_or_malformed_users(self, tmp_path: Path, extra_var: str | None, reason: str) -> None:
+        """
+        Test that an absent, empty or malformed dozzle_users fails the render instead of locking everyone out
+        """
+        code, output, target = _render_secrets(tmp_path, _dozzle_source(tmp_path), *([extra_var] if extra_var else []))
+
+        assert code != 0, reason
+        assert 'dozzle_users must be a non-empty list' in output, reason
+        assert 'hunter2' not in output, reason
+        assert not (target / 'dozzle' / 'users.yml').exists(), reason
+
+    def test_skips_a_disabled_dozzle(self, tmp_path: Path) -> None:
+        """
+        Test that without a Dozzle compose.yml nothing is rendered and dozzle_users is not required
+        """
+        source = _dozzle_source(tmp_path)
+        (source / 'dozzle' / 'compose.yml').rename(source / 'dozzle' / 'compose.yml.disabled')
+
+        code, output, target = _render_secrets(tmp_path, source)
+        assert code == 0, output
+        assert not (target / 'dozzle').exists()
+
+
+class TestDozzleCompose:
+    """
+    Tests for the contract between Dozzle's compose file and the users file the role renders
+    """
+    @pytest.fixture
+    def service(self) -> dict[str, Any]:  # Any: yaml-loaded compose structure
+        """
+        Load Dozzle's compose service definition
+        """
+        compose = yaml.safe_load((SERVICES_DIR / 'dozzle' / 'compose.yml').read_text(encoding='utf-8'))
+        return compose['services']['dozzle']
+
+    def test_login_is_on_and_reads_the_rendered_file(self, service: dict[str, Any]) -> None:
+        """
+        Test that simple auth is enabled and the rendered users.yml is mounted read-only at the path Dozzle reads
+        """
+        assert 'DOZZLE_AUTH_PROVIDER=simple' in service['environment']
+        assert './dozzle/users.yml:/data/users.yml:ro' in service['volumes']
+
+    def test_settings_survive_container_recreation(self, service: dict[str, Any]) -> None:
+        """
+        Test that /data is a named volume declared at the top level
+        """
+        compose = yaml.safe_load((SERVICES_DIR / 'dozzle' / 'compose.yml').read_text(encoding='utf-8'))
+
+        assert 'dozzle_data:/data' in service['volumes']
+        assert 'dozzle_data' in compose['volumes']
 
 
 def _stub_tool(tmp_path: Path, name: str, output: str) -> dict[str, str]:
