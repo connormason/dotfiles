@@ -61,7 +61,7 @@ Use TodoWrite to create the tracking structure:
 Delegate to `docs-architect` agent (or `Explore` for initial pass):
 
 ```
-Task(
+Agent(
     description="Explore project structure for documentation",
     subagent_type="docs-architect",
     prompt="Explore the full structure of [package] to understand all directories and Python modules.
@@ -75,7 +75,7 @@ Task(
     6. Public API surface: modules with __all__, public classes/functions
     7. Categorize by complexity: large (10+ files), medium (3-9), small (1-2)
 
-    Be thorough — explore all subdirectories recursively."
+    Explore all subdirectories recursively."
 )
 ```
 
@@ -106,7 +106,7 @@ For each module, the agent MUST:
 
 1. **Read all Python files** in the module — never guess functionality
 2. **Extract public API surface** — follow `references/api-extraction.md`
-3. **Generate Mermaid diagrams** — class hierarchy and/or data flow
+3. **Add a Mermaid diagram only if it clarifies** — skip it for a single class or a two-node flow
 4. **Create README.md** — following templates from `references/templates.md`
 5. **Add breadcrumb navigation** — link back up the directory tree
 6. **Include dependency info** — what this module imports and what imports it
@@ -114,7 +114,7 @@ For each module, the agent MUST:
 ### 2.3 Agent Delegation Pattern<a name="23-agent-delegation-pattern"></a>
 
 ```
-Task(
+Agent(
     description="Document [module_name] module",
     subagent_type="docs-architect",
     prompt="Document the [module_name] module at [path].
@@ -124,7 +124,7 @@ Task(
 
     Requirements:
     1. Read ALL Python files and extract public API (classes, functions, constants)
-    2. Create a Mermaid class diagram showing inheritance and key relationships
+    2. If the module has a non-trivial class hierarchy, add a Mermaid class diagram; otherwise omit it
     3. Create a quick-reference table of all public symbols (name, signature, description)
     4. Include copy-pasteable usage examples with imports and expected output
     5. Use collapsible <details> sections for method-level detail
@@ -149,7 +149,7 @@ Task(
 
 **GitHub Web UI Optimization:**
 
-- Mermaid diagrams render natively — use them liberally
+- Mermaid diagrams render natively — add one only when it clarifies a non-trivial hierarchy or multi-step flow
 - `<details>` sections keep pages scannable
 - Relative links work across branches
 - Tables render cleanly for quick-reference content
@@ -168,10 +168,10 @@ Task(
 
 Follow the Root README template from `references/templates.md`. Must include:
 
-- Project badges (Python version, test status, coverage)
+- Project badges only for facts the repo proves (Python version from `requires-python`; coverage only from a report)
 - One-paragraph project description
 - Quick start with installation + basic usage
-- Architecture overview with top-level Mermaid diagram
+- Architecture overview (Mermaid diagram only if the module graph is non-trivial)
 - Complete module directory with descriptions and file counts
 - Development setup instructions
 

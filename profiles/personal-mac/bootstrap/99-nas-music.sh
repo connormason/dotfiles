@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 98-nas-music: auto-mount the NAS media share on the personal MacBook (for Serato).
+# 99-nas-music: auto-mount the NAS media share on the personal MacBook (for Serato).
 #
 # Runs after 95-dotfiles, which links the `nas-music` package: the nas-music-mount script and its LaunchAgent plist.
 # This stage supplies what the repo cannot hold:
@@ -62,7 +62,7 @@ if [ ! -f "$CONF" ]; then
     else
         mkdir -p "$CONF_DIR"
         {
-            printf '# Written by bootstrap stage 98-nas-music; read by nas-music-mount. Safe to edit.\n'
+            printf '# Written by bootstrap stage 99-nas-music; read by nas-music-mount. Safe to edit.\n'
             printf 'NAS_MUSIC_HOST=%q\n' "$host"
             printf 'NAS_MUSIC_SHARE=%q\n' "$share"
             printf 'NAS_MUSIC_USER=%q\n' "$user"

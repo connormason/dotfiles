@@ -1,5 +1,6 @@
 ---
-globs: tests/**
+paths:
+  - tests/**
 ---
 
 # Testing Rules

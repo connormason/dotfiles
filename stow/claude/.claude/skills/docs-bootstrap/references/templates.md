@@ -123,7 +123,6 @@ uv run pytest --cov=package_name
 
 \```bash
 uv run ruff check .
-uv run ruff format .
 \```
 
 ## Dependencies

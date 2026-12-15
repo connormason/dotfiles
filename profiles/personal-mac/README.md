@@ -10,7 +10,7 @@ follows the [overlay contract](../../bootstrap/README.md#overlay-contract).
 | File                                                     | Purpose                                                                                                                                                                                                                    |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`bootstrap/Brewfile`](bootstrap/Brewfile)               | Casks and Mac App Store apps, applied by `50-brew` after the base [`Brewfile`](../../bootstrap/Brewfile)                                                                                                                   |
-| [`bootstrap/98-nas-music.sh`](bootstrap/98-nas-music.sh) | Stage that sets up the NAS music auto-mount (see [NAS music share](#nas-music-share))                                                                                                                                      |
+| [`bootstrap/99-nas-music.sh`](bootstrap/99-nas-music.sh) | Stage that sets up the NAS music auto-mount (see [NAS music share](#nas-music-share))                                                                                                                                      |
 | [`stow/nas-music/`](stow/nas-music)                      | macOS-only stow package: `~/.local/bin/nas-music-mount` and its LaunchAgent plist                                                                                                                                          |
 | [`render/claude.json`](render/claude.json)               | Claude Code settings merged after the base fragment: pins `model`, enables the official-marketplace plugins, adds the iTerm2 `cc-status` hooks, and leaves `tui` to the app (`$unmanaged`) so `/tui` never counts as drift |
 
@@ -51,7 +51,7 @@ How it fits together:
 - The `nas-music` stow package links `~/.local/bin/nas-music-mount` and the `com.connormason.nas-music-mount`
   LaunchAgent. The agent runs the script at login and every 5 minutes. The script exits silently when the share is
   mounted or the NAS is unreachable (away from home), so it also recovers after sleep, Wi-Fi changes, and NAS reboots.
-- Stage `98-nas-music` runs after `95-dotfiles` has linked the package. It writes `~/.config/nas-music/mount.conf`
+- Stage `99-nas-music` runs after `95-dotfiles` has linked the package. It writes `~/.config/nas-music/mount.conf`
   (untracked), offers to store the share password in the login Keychain (typed into `security`'s own prompt, so it never
   reaches the repo, the shell history, or argv), and loads the agent with `launchctl bootstrap gui/<uid>`.
 - The script never calls `mount volume` without a Keychain entry, because that would raise a credentials dialog every 5
@@ -60,7 +60,7 @@ How it fits together:
 Set it up, after registering the overlay as above:
 
 ```bash
-bootstrap/bootstrap.sh --from 95-dotfiles        # or: --only 98-nas-music once the package is linked
+bootstrap/bootstrap.sh --from 95-dotfiles        # or: --only 99-nas-music once the package is linked
 ```
 
 The stage prompts for the host (default `nas.local`), share (default `media`), and NAS user. An unattended run skips the

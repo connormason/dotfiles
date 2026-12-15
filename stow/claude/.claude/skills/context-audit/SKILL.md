@@ -35,12 +35,12 @@ Analyze all context sources in the current project for redundancy, role violatio
 
 These roles are the foundation of every audit finding. Content in the wrong layer wastes context window tokens.
 
-| Layer                 | Role                                            | Loading                                            | Implication                                                                |
-| --------------------- | ----------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------- |
-| **CLAUDE.md**         | Workflow orchestration, compact quick-reference | Always loaded (system prompt)                      | Every line costs tokens on every turn — minimize size                      |
-| **`.claude/rules/`**  | Authoritative detailed code patterns            | Auto-loaded contextually via `globs:` front matter | Only loaded when working on matching files — OK to be detailed             |
-| **`.ctx/`**           | Broad overview and symbol discovery             | Read on demand (never auto-loaded)                 | Only read when explicitly needed — good for reference, bad for duplication |
-| **CLAUDE-LESSONS.md** | Corrections and behavioral rules                | Loaded as memory file                              | Distinct from patterns — should not duplicate rules content                |
+| Layer                 | Role                                            | Loading                                                           | Implication                                                                |
+| --------------------- | ----------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| **CLAUDE.md**         | Workflow orchestration, compact quick-reference | Always loaded (system prompt)                                     | Every line costs tokens on every turn — minimize size                      |
+| **`.claude/rules/`**  | Authoritative detailed code patterns            | Loaded at launch unless scoped with `paths:` front matter         | Unscoped rules cost tokens every turn — keep them tight                    |
+| **`.ctx/`**           | Broad overview and symbol discovery             | Read on demand (never auto-loaded)                                | Only read when explicitly needed — good for reference, bad for duplication |
+| **CLAUDE-LESSONS.md** | Corrections and behavioral rules                | Read on demand unless CLAUDE.md imports it (`@CLAUDE-LESSONS.md`) | Distinct from patterns — should not duplicate rules content                |
 
 ## Discovery<a name="discovery"></a>
 
@@ -53,8 +53,8 @@ Check for these files/directories (all paths relative to project root):
 1. **`.ctx/` files** — Glob for `.ctx/*.md`. For MAP.md specifically, read only the first 30 lines (header/stats). Read
    all other `.ctx/*.md` files fully.
 2. **`CLAUDE.md`** — Read the project root CLAUDE.md if it exists.
-3. **`.claude/rules/*.md`** — Glob for all markdown files in `.claude/rules/`. Read each fully. Note the `globs:` front
-   matter in each — this tells you when the rule auto-loads.
+3. **`.claude/rules/*.md`** — Glob for all markdown files in `.claude/rules/`. Read each fully. Note any `paths:` front
+   matter in each — rules without it load at launch.
 4. **`CLAUDE-LESSONS.md`** — Read if it exists at the project root.
 
 Record which sources were found. If fewer than 2 sources exist, report "insufficient context sources for cross-layer

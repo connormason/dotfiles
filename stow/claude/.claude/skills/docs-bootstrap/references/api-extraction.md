@@ -82,7 +82,7 @@ For each `.py` file in the module:
 2. Find __all__ (if present)
 3. For each public symbol:
    a. Extract the full signature with type annotations
-   b. Extract the first line of the docstring (or infer from name)
+   b. Extract the first line of the docstring; if there is none, list the symbol under "Clarifications needed" instead of inferring
    c. Note inheritance (for classes)
    d. Note decorators (@abstractmethod, @classmethod, @property, @overload)
 ```

@@ -1,0 +1,26 @@
+---
+services:
+  dozzle:
+    image: amir20/dozzle:v11.6.3
+    container_name: dozzle
+    restart: unless-stopped
+    environment:
+      # Read logs through docker-proxy instead of mounting the Docker socket: the proxy allows only the read-only
+      # endpoints Dozzle needs (containers, events, info, version), so a compromise of this UI cannot start, stop or
+      # exec into a container.
+      - DOCKER_HOST=tcp://docker-proxy:2375
+      # Login against /data/users.yml (mounted below); without it anyone on the LAN can read every container's logs
+      - DOZZLE_AUTH_PROVIDER=simple
+      - DOZZLE_AUTH_TTL=168h
+    ports:
+      - "8088:8080"
+    volumes:
+      # Per-user settings saved from the UI; a named volume so no host directory ownership has to be prepared
+      - dozzle_data:/data
+      # Rendered by the `services` Ansible role from the inventory's dozzle_users (see dozzle/users.yml.j2). Single-file
+      # mount: after the role re-renders it, `docker restart dozzle`. Never deploy before the first render: Docker would
+      # create a directory at this path.
+      - ./dozzle/users.yml:/data/users.yml:ro
+
+volumes:
+  dozzle_data: {}
