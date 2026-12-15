@@ -5,7 +5,7 @@
 # Run by the com.connormason.nas-music-mount LaunchAgent at login and every few minutes, so it must be idempotent and
 # quiet: it exits 0 without output when the share is already mounted or the NAS is unreachable (away from home), and
 # logs only when it acts or when something needs attention. Settings come from ~/.config/nas-music/mount.conf, written
-# by the 98-nas-music bootstrap stage:
+# by the 99-nas-music bootstrap stage:
 #
 #   NAS_MUSIC_HOST   NAS hostname (default nas.local)
 #   NAS_MUSIC_SHARE  SMB share name (default media)
@@ -53,7 +53,7 @@ case "${1:-}" in
 esac
 
 if [ -z "$NAS_MUSIC_USER" ]; then
-    log "NAS_MUSIC_USER is not set (expected in $CONF); run bootstrap/bootstrap.sh --only 98-nas-music" >&2
+    log "NAS_MUSIC_USER is not set (expected in $CONF); run bootstrap/bootstrap.sh --only 99-nas-music" >&2
     exit 1
 fi
 
@@ -92,7 +92,7 @@ if ! nc -z -G 3 -w 3 "$NAS_MUSIC_HOST" 445 >/dev/null 2>&1; then
 fi
 
 if ! security find-internet-password -s "$NAS_MUSIC_HOST" -a "$NAS_MUSIC_USER" -r 'smb ' >/dev/null 2>&1; then
-    log "no Keychain password for $NAS_MUSIC_USER@$NAS_MUSIC_HOST; run bootstrap/bootstrap.sh --only 98-nas-music" >&2
+    log "no Keychain password for $NAS_MUSIC_USER@$NAS_MUSIC_HOST; run bootstrap/bootstrap.sh --only 99-nas-music" >&2
     exit 1
 fi
 

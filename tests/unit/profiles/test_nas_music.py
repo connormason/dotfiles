@@ -1,5 +1,5 @@
 """
-Unit tests for the personal-mac NAS music auto-mount (the ``nas-music`` stow package and the 98-nas-music stage)
+Unit tests for the personal-mac NAS music auto-mount (the ``nas-music`` stow package and the 99-nas-music stage)
 
 Both run against stubbed macOS tools (``mount``, ``nc``, ``security``, ``osascript``, ``launchctl``, ...) that append
 their arguments to a call log, so these cover the control flow, not the tools' real behavior on macOS.
@@ -19,7 +19,7 @@ PROFILE   = REPO_ROOT / 'profiles' / 'personal-mac'
 PACKAGE   = PROFILE / 'stow' / 'nas-music'
 SCRIPT    = PACKAGE / '.local' / 'bin' / 'nas-music-mount'
 PLIST     = PACKAGE / 'Library' / 'LaunchAgents' / 'com.connormason.nas-music-mount.plist'
-STAGE     = PROFILE / 'bootstrap' / '98-nas-music.sh'
+STAGE     = PROFILE / 'bootstrap' / '99-nas-music.sh'
 
 # Inherited variables that would leak the developer's own configuration into the tests
 _SCRUBBED_VARS: tuple[str, ...] = (
@@ -74,7 +74,7 @@ def _mount(shell: str, env: dict[str, str], *args: str) -> subprocess.CompletedP
 
 def _stage(shell: str, env: dict[str, str], **extra: str) -> subprocess.CompletedProcess[str]:
     """
-    Run the 98-nas-music stage as macOS, under the bash interpreter being tested
+    Run the 99-nas-music stage as macOS, under the bash interpreter being tested
     """
     return subprocess.run(
         [shell, str(STAGE)],
@@ -268,7 +268,7 @@ class TestNasMusicMount:
 
 class TestStage:
     """
-    Tests for bootstrap stage 98-nas-music
+    Tests for bootstrap stage 99-nas-music
     """
     def test_skipped_on_linux(self, shell: str, env: dict[str, str]) -> None:
         """
