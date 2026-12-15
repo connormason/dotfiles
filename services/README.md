@@ -52,6 +52,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`medialink`](#medialink)
   - [`ntfy`](#ntfy)
   - [`docker-proxy`](#docker-proxy)
+  - [`dozzle`](#dozzle)
   - [`filebrowser`](#filebrowser)
   - [`netwatch`](#netwatch)
   - [`smokeping`](#smokeping)
@@ -87,6 +88,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `medialink`      | `nas-medialink:local` (built)         | none                                            | Hardlinks completed downloads into the media libraries          |
 | `ntfy`           | `binwiederhier/ntfy:v2.11.0`          | `127.0.0.1:2586` → 80 (loopback only)           | Push-notification channel for host alerts                       |
 | `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0` | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
+| `dozzle`         | `amir20/dozzle:v11.6.3`               | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
 | `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`    | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
 | `netwatch`       | `nas-netwatch:local` (built)          | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
 | `smokeping`      | `lscr.io/linuxserver/smokeping`       | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
@@ -142,6 +144,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://transmission.local` | `transmission:9091` |
 | `http://filebrowser.local`  | `filebrowser:80`    |
 | `http://smokeping.local`    | `smokeping:80`      |
+| `http://dozzle.local`       | `dozzle:8080`       |
 
 `homeassistant.local` is announced by Home Assistant OS itself and is not part of this list. `ntfy` is loopback-only,
 and `flaresolverr` and `medialink` have no web UI, so none of the three has a name.
@@ -448,11 +451,46 @@ the ntfy app over the tailnet, which takes four steps:
 ### `docker-proxy`<a name="docker-proxy"></a>
 
 Read-only view of the NAS's Docker API for the Monitor Docker integration in Home Assistant, which runs in the HAOS VM
-and so cannot reach `/var/run/docker.sock`. The proxy allows only the `containers`, `images`, `info`, `events`,
-`version` and `ping` endpoints and, with `POST=0`, no write at all. Port `2375` is published on every interface, so keep
-it off the internet; the API still discloses container details, including environment variables, to anything on the LAN.
-Home Assistant reaches it at `http://<nas-lan-ip>:2375`; `run.py ha-push` writes that URL into the VM's `secrets.yaml`
-from the inventory's `nas_lan_ip` (see [`services/homeassistant/`](homeassistant/README.md#monitor-docker)).
+and so cannot reach `/var/run/docker.sock`, and for [`dozzle`](#dozzle), which reaches it at `docker-proxy:2375` over
+`nas-network`. The proxy allows only the `containers`, `images`, `info`, `events`, `version` and `ping` endpoints and,
+with `POST=0`, no write at all. Port `2375` is published on every interface, so keep it off the internet; the API still
+discloses container details, including environment variables, to anything on the LAN. Home Assistant reaches it at
+`http://<nas-lan-ip>:2375`; `run.py ha-push` writes that URL into the VM's `secrets.yaml` from the inventory's
+`nas_lan_ip` (see [`services/homeassistant/`](homeassistant/README.md#monitor-docker)).
+
+### `dozzle`<a name="dozzle"></a>
+
+[Dozzle](https://dozzle.dev/), a live log viewer for every container on the NAS, on `http://dozzle.local` (host port
+`8088`). It does not mount the Docker socket: `DOCKER_HOST=tcp://docker-proxy:2375` sends it through
+[`docker-proxy`](#docker-proxy), whose read-only slice (`containers`, `events`, `info`, `version`; `POST=0`) covers
+everything Dozzle needs for viewing logs and none of its start, stop or shell features, so those stay unavailable.
+Anyone on the LAN could otherwise read every container's logs, which may include secrets an application echoes, so
+`DOZZLE_AUTH_PROVIDER=simple` puts a login in front (a session lasts 168 hours). The users come from `dozzle_users` in
+the inventory vault, which the [`services`](../roles/services/README.md) role renders from
+[`dozzle/users.yml.j2`](dozzle/users.yml.j2) to `~/docker/dozzle/users.yml` (mode `0600`); compose mounts it read-only
+at `/data/users.yml`. Settings saved from the UI live in the named volume `dozzle_data`, which no backup job covers.
+
+```yaml
+# inventory vault
+dozzle_users:
+  - username: admin
+    name: Admin # optional, defaults to the username
+    password_hash: $2a$11$...   # single-quoted: a bcrypt hash is full of "$"
+```
+
+Generate a hash with `docker run -it --rm amir20/dozzle generate <username>` (it prompts for the password, so it stays
+out of shell history) and copy the value after `password:`. Omit `email`: Dozzle sends it to Gravatar for avatars.
+
+The render fails unless `dozzle_users` is a non-empty list of users with bcrypt hashes, because an empty list would lock
+everyone out. **First deploy: render before CI deploys.** Docker creates a directory at a bind-mount source that does
+not exist, so the file must be on the NAS before the service starts (see [Secrets](#secrets)):
+
+```bash
+python3 run.py nas-provision --tags secrets
+```
+
+To add or change a user, edit the vault, run the same command, then `docker restart dozzle`: the render replaces the
+file, and a single-file bind mount keeps showing the old one until the container restarts (as with the Caddyfile).
 
 ### `filebrowser`<a name="filebrowser"></a>
 
@@ -574,6 +612,11 @@ renders its `.env` (see the first deploy note below). `pihole` is disabled, so n
 rsync never deletes, a service disabled after it was deployed keeps its NAS `compose.yml` (so `deploy.sh all` keeps
 deploying it), but its `.env` is no longer re-rendered, since the role checks the `compose.yml` in the controller's
 checkout. Rotate such a service's secret only after removing the NAS copy.
+
+**Dozzle's users file.** [`dozzle`](#dozzle) is the one service whose secret is not an environment variable: the
+`services` role also renders `services/dozzle/users.yml.j2` to `~/docker/dozzle/users.yml` (mode `0600`) from the vault
+variable `dozzle_users`, under the same `secrets` tag and the same enabled-only rule, and fails when the variable is
+missing or malformed.
 
 **First deploy of a service with an `env.j2`: render before CI deploys.** The CI deploy renders nothing, and `deploy.sh`
 fails the service with `env file …/<svc>/.env not found` when the file is absent, so a push that adds such a service

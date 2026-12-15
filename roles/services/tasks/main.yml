@@ -74,6 +74,43 @@
   tags:
     - secrets
 
+# Dozzle's logins have no environment-variable form: simple auth reads /data/users.yml, which its compose.yml mounts from
+# ~/docker/dozzle/users.yml. So this one service gets a rendered file beyond .env. The assert makes a missing or
+# malformed dozzle_users fail the render, because an empty user list would lock everyone out of the UI. Only enabled
+# services (a compose.yml in the checkout) are touched, the same rule as the env.j2 tasks.
+- name: Render Dozzle's users file
+  when: (services_source_dir ~ '/dozzle/compose.yml') is file
+  vars:
+    services_bcrypt_hash: '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
+  tags:
+    - secrets
+  block:
+    - name: Require Dozzle users with bcrypt password hashes
+      ansible.builtin.assert:
+        that:
+          - dozzle_users is defined
+          - dozzle_users | length > 0
+          - dozzle_users | selectattr('username', 'defined') | selectattr('password_hash', 'defined') | list | length == dozzle_users | length
+          - dozzle_users | map(attribute='password_hash') | reject('match', services_bcrypt_hash) | list | length == 0
+        fail_msg: >-
+          dozzle_users must be a non-empty list of {username, password_hash[, name]} with bcrypt hashes; generate one
+          with: docker run -it --rm amir20/dozzle generate <username>
+        quiet: true
+
+    - name: Create Dozzle's service directory
+      ansible.builtin.file:
+        path: "{{ services_target_dir }}/dozzle"
+        state: directory
+        mode: "0755"
+
+    # diff is off so the hashes never reach the console or a saved log
+    - name: Render Dozzle's users file with the vault users
+      ansible.builtin.template:
+        src: "{{ services_source_dir }}/dozzle/users.yml.j2"
+        dest: "{{ services_target_dir }}/dozzle/users.yml"
+        mode: "0600"
+      diff: false
+
 # Jellyfin reaches the iGPU through /dev/dri by joining the host's render group, which compose names by numeric GID
 # (group_add). Debian assigns that GID at install time, so a rebuilt host can differ and silently fall back to CPU
 # transcoding; failing here is cheaper than noticing at 90% CPU. The compose file is read on the controller, the same
