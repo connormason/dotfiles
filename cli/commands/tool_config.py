@@ -32,37 +32,6 @@ __all__ = [
 DEFAULT_EDITOR: str = 'vi'
 
 
-def _editor_command() -> list[str]:
-    """
-    Resolve the editor command: ``$VISUAL``, then ``$EDITOR``, then :data:`DEFAULT_EDITOR`.
-
-    :return: editor executable and its arguments (``EDITOR='code --wait'`` yields two items)
-    """
-    return shlex.split(os.environ.get('VISUAL') or os.environ.get('EDITOR') or DEFAULT_EDITOR)
-
-
-def _display_path(path: Path) -> str:
-    """
-    Style a registered file for display, relative to the repository root
-
-    :param path: absolute path of a registered file
-    :return: styled repo-relative path
-    """
-    return pathstyle(path.relative_to(DOTFILES_DIR))
-
-
-def _print_tools(*, indent: int = 0) -> None:
-    """
-    Print every registered tool with its primary file, noting how many more files ``--all`` would open
-
-    :param indent: number of spaces to indent each line by
-    """
-    width = max(map(len, TOOL_CONFIGS))
-    for tool, paths in TOOL_CONFIGS.items():
-        extra = f' {style(f"(+{len(paths) - 1} more)", dim=True)}' if len(paths) > 1 else ''
-        printf(f'{style(tool.ljust(width), fg="white", bold=True)}  {_display_path(paths[0])}{extra}', indent=indent)
-
-
 # ==================================================================================================
 # Tool config command
 #
@@ -161,3 +130,39 @@ class ConfigCommand(Command):
             sys.exit(ExitCode.SETUP_ERROR)
         else:
             sys.exit(result.returncode)
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _editor_command() -> list[str]:
+    """
+    Resolve the editor command: ``$VISUAL``, then ``$EDITOR``, then :data:`DEFAULT_EDITOR`.
+
+    :return: editor executable and its arguments (``EDITOR='code --wait'`` yields two items)
+    """
+    return shlex.split(os.environ.get('VISUAL') or os.environ.get('EDITOR') or DEFAULT_EDITOR)
+
+
+def _display_path(path: Path) -> str:
+    """
+    Style a registered file for display, relative to the repository root
+
+    :param path: absolute path of a registered file
+    :return: styled repo-relative path
+    """
+    return pathstyle(path.relative_to(DOTFILES_DIR))
+
+
+def _print_tools(*, indent: int = 0) -> None:
+    """
+    Print every registered tool with its primary file, noting how many more files ``--all`` would open
+
+    :param indent: number of spaces to indent each line by
+    """
+    width = max(map(len, TOOL_CONFIGS))
+    for tool, paths in TOOL_CONFIGS.items():
+        extra = f' {style(f"(+{len(paths) - 1} more)", dim=True)}' if len(paths) > 1 else ''
+        printf(f'{style(tool.ljust(width), fg="white", bold=True)}  {_display_path(paths[0])}{extra}', indent=indent)

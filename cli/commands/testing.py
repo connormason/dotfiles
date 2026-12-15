@@ -29,29 +29,6 @@ __all__ = [
 ANALYZE_DEFAULT_DURATIONS: int = 20
 
 
-def _combine_markers(*exprs: str | None) -> str | None:
-    """
-    AND together mark expressions, skipping empty ones.
-
-    :param exprs: mark expressions to combine
-    :return: the single expression as-is, several parenthesized and joined with ``and``, or None if there are none
-    """
-    parts = [expr for expr in exprs if expr]
-    if len(parts) <= 1:
-        return parts[0] if parts else None
-    return ' and '.join(f'({part})' for part in parts)
-
-
-def _uv_test(*cmd: str) -> list[str]:
-    """
-    Build the public-index ``uv run`` command line for the ``test`` dependency group
-
-    :param cmd: command and arguments to run in the test environment
-    :return: command line
-    """
-    return uv_command('run', '--group', 'test', *cmd)
-
-
 # ==================================================================================================
 # Testing commands
 #
@@ -299,3 +276,31 @@ class TestAnalyzeCommand(_PytestCommand):
     name: ClassVar[str] = 'test-analyze'
 
     always_analyze: ClassVar[bool] = True
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _combine_markers(*exprs: str | None) -> str | None:
+    """
+    AND together mark expressions, skipping empty ones.
+
+    :param exprs: mark expressions to combine
+    :return: the single expression as-is, several parenthesized and joined with ``and``, or None if there are none
+    """
+    parts = [expr for expr in exprs if expr]
+    if len(parts) <= 1:
+        return parts[0] if parts else None
+    return ' and '.join(f'({part})' for part in parts)
+
+
+def _uv_test(*cmd: str) -> list[str]:
+    """
+    Build the public-index ``uv run`` command line for the ``test`` dependency group
+
+    :param cmd: command and arguments to run in the test environment
+    :return: command line
+    """
+    return uv_command('run', '--group', 'test', *cmd)
