@@ -22,3 +22,9 @@ paths = [
     '''\.secrets\.baseline$''',
     '''stow/vscode/.*/keybindings\.json$''',
 ]
+# The snapshot redaction tests feed deliberately fake credentials through the scrubbers to prove they are redacted.
+# The marker `abc123def` is far too short to be a real token for any provider and only those test fixtures use it; the
+# allowlist matches the finding's secret value, so anything else added to those files is still scanned.
+regexes = [
+    '''abc123def''', # pragma: allowlist secret
+]

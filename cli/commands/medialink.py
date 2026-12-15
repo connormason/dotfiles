@@ -24,28 +24,6 @@ __all__ = [
 MEDIALINK_CONTAINER: str = 'medialink'
 
 
-def build_medialink_command(user: str, host: str, medialink_args: list[str], *, tty: bool) -> list[str]:
-    """
-    Build the ``ssh`` command that runs ``python -m medialink`` inside the NAS container
-
-    ssh joins its trailing arguments into one string for the remote shell, so the remote command is quoted with
-    :func:`shlex.join` to deliver each medialink argument intact.
-
-    :param user: SSH user on the NAS
-    :param host: SSH host of the NAS
-    :param medialink_args: arguments for ``python -m medialink`` (e.g. ``['once', '--dry-run']``)
-    :param tty: allocate a pseudo-terminal, so Ctrl-C reaches the process inside the container
-    :return: ssh argv
-    """
-    remote = shlex.join([
-        'docker', 'exec',
-        *(['-t'] if tty else []),
-        MEDIALINK_CONTAINER, 'python', '-m', 'medialink',
-        *medialink_args,
-    ])
-    return ['ssh', *(['-t'] if tty else []), '--', f'{user}@{host}', remote]
-
-
 # ==================================================================================================
 # Medialink command
 #
@@ -92,3 +70,30 @@ class MedialinkCommand(Command):
 
         result = shell_command(cmd, check=False)
         sys.exit(result.returncode)
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def build_medialink_command(user: str, host: str, medialink_args: list[str], *, tty: bool) -> list[str]:
+    """
+    Build the ``ssh`` command that runs ``python -m medialink`` inside the NAS container
+
+    ssh joins its trailing arguments into one string for the remote shell, so the remote command is quoted with
+    :func:`shlex.join` to deliver each medialink argument intact.
+
+    :param user: SSH user on the NAS
+    :param host: SSH host of the NAS
+    :param medialink_args: arguments for ``python -m medialink`` (e.g. ``['once', '--dry-run']``)
+    :param tty: allocate a pseudo-terminal, so Ctrl-C reaches the process inside the container
+    :return: ssh argv
+    """
+    remote = shlex.join([
+        'docker', 'exec',
+        *(['-t'] if tty else []),
+        MEDIALINK_CONTAINER, 'python', '-m', 'medialink',
+        *medialink_args,
+    ])
+    return ['ssh', *(['-t'] if tty else []), '--', f'{user}@{host}', remote]

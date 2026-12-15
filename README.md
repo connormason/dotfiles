@@ -435,7 +435,7 @@ dotfiles/
 ├── scripts/                                # Utility scripts
 │   ├── codebase/                           # update_gitignore.py (scheduled .gitignore refresh)
 │   ├── docs_audit/                         # Deterministic per-directory README audit (`run.py docs-audit`)
-│   ├── dotfiles/                           # render.py
+│   ├── dotfiles/                           # render.py, markedit_sync.py, rollback.sh, snapshot.py
 │   ├── hooks/                              # Custom prek hook scripts
 │   ├── nas/                                # deploy-services.sh (CI and `run.py nas-deploy`)
 │   └── utility/                            # Helper scripts

@@ -50,20 +50,6 @@ __all__ = [
 # ==================================================================================================
 
 
-def escape_for_make_echo(text: str) -> str:
-    """
-    Escape text for a Makefile recipe line of the form ``@echo "..."``
-
-    The shell would expand ``$VISUAL``, a backtick, or an unbalanced quote inside the double quotes, and make would
-    first expand ``$VISUAL`` as a variable of its own, so each is escaped for the shell and every ``$`` is doubled for
-    make.
-
-    :param text: text to print literally
-    :return: text that is safe between the double quotes of an ``@echo`` recipe line
-    """
-    return re.sub(r'([\\"$`])', r'\\\1', text).replace('$', '$$')
-
-
 class PruneBranchesCommand(Command):
     """
     Delete local branches whose pull request has already merged (dry run unless --delete is given)
@@ -299,3 +285,22 @@ class MakefileCommand(Command):
         with MAKEFILE.open('w') as f:
             f.write('\n'.join(lines))
         printf('✅ Makefile updated', fg='bright_green')
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def escape_for_make_echo(text: str) -> str:
+    """
+    Escape text for a Makefile recipe line of the form ``@echo "..."``
+
+    The shell would expand ``$VISUAL``, a backtick, or an unbalanced quote inside the double quotes, and make would
+    first expand ``$VISUAL`` as a variable of its own, so each is escaped for the shell and every ``$`` is doubled for
+    make.
+
+    :param text: text to print literally
+    :return: text that is safe between the double quotes of an ``@echo`` recipe line
+    """
+    return re.sub(r'([\\"$`])', r'\\\1', text).replace('$', '$$')
