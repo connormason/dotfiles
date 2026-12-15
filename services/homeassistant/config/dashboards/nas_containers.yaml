@@ -1,13 +1,43 @@
 ---
 # NAS container status, fed by the Monitor Docker sensors (`sensor.nas_<container>_<metric>`, see configuration.yaml).
-# The table discovers every `sensor.nas_*_state`, so a container added to `monitor_docker.containers` shows up here
-# without an edit.
+# Every per-container section is built by `auto-entities` from a `sensor.nas_*_<metric>` glob, so a container added to
+# `monitor_docker.containers` shows up here without an edit.
+#
+# Custom cards (HACS frontend, registered in `.storage/lovelace_resources`): auto-entities, mushroom, mini-graph-card.
+# Inside an auto-entities card, `this.entity_id` is replaced with each matched entity; a mushroom template can read
+# the same entity through its `entity` variable and reach the sibling sensors by stripping the metric suffix.
 title: NAS
 views:
   - title: Containers
     path: containers
     icon: mdi:docker
     cards:
+      # Host totals
+      - type: horizontal-stack
+        cards:
+          - type: custom:mushroom-entity-card
+            entity: sensor.nas_containers_running
+            name: Running
+            icon: mdi:docker
+            icon_color: green
+            layout: vertical
+            fill_container: true
+          - type: custom:mushroom-entity-card
+            entity: sensor.nas_containers_total
+            name: Total
+            icon: mdi:cube-outline
+            icon_color: blue
+            layout: vertical
+            fill_container: true
+          - type: custom:mushroom-template-card
+            entity: sensor.nas_containers_stopped
+            primary: '{{ states(entity) }}'
+            secondary: Stopped
+            icon: mdi:stop-circle-outline
+            icon_color: '{{ "red" if states(entity) | int(0) > 0 else "disabled" }}'
+            layout: vertical
+            fill_container: true
+
       # Only rendered while at least one container is not running
       - type: conditional
         conditions:
@@ -15,18 +45,116 @@ views:
             entity: sensor.nas_containers_stopped
             above: 0
         card:
-          type: markdown
-          content: "🔴 {{ states('sensor.nas_containers_stopped') }} container(s) not running"
+          type: custom:mushroom-template-card
+          primary: '{{ states("sensor.nas_containers_stopped") }} container(s) not running'
+          secondary: Check the tiles below for the stopped ones
+          icon: mdi:alert-circle
+          icon_color: red
 
-      # A literal block (`|`), not a folded one: every table row has to stay on its own line
-      - type: markdown
-        title: Containers
-        content: |
-          | Container | State | Up for |
-          |---|---|---|
-          {% for s in states.sensor | selectattr('entity_id', 'match', 'sensor\.nas_.*_state$') | sort(attribute='entity_id') -%}
-          {% set base = s.entity_id[:-6] -%}
-          {% set up = states(base ~ '_uptime') -%}
-          {% set age = relative_time(up | as_datetime) if s.state == 'running' and up not in ['unknown', 'unavailable'] else '—' -%}
-          | {{ base[11:] | replace('_', ' ') | title }} | {{ '🟢' if s.state == 'running' else '🔴' }} {{ s.state }} | {{ age }} |
-          {% endfor %}
+      # One tile per container: state, health, uptime and live load
+      - type: custom:auto-entities
+        card:
+          type: grid
+          columns: 2
+          square: false
+        card_param: cards
+        sort:
+          method: entity_id
+        filter:
+          include:
+            - entity_id: sensor.nas_*_state
+              options:
+                type: custom:mushroom-template-card
+                entity: this.entity_id
+                tap_action:
+                  action: more-info
+                primary: >-
+                  {{ entity[11:-6] | replace('_', ' ') | title }}
+                secondary: >-
+                  {% set b = entity[:-6] -%}
+                  {% set up = states(b ~ '_uptime') -%}
+                  {% set health = states(b ~ '_health') -%}
+                  {% if is_state(entity, 'running') -%}
+                  {{ relative_time(up | as_datetime) if up not in ['unknown', 'unavailable'] else 'running' }}
+                  · CPU {{ states(b ~ '_cpu_percentage') | float(0) | round(1) }}%
+                  · {{ states(b ~ '_memory_percentage') | float(0) | round(1) }}% mem
+                  {%- if health not in ['unknown', 'unavailable', 'none', ''] %} · {{ health }}{% endif %}
+                  {%- else -%}
+                  {{ states(entity) }}
+                  {%- endif %}
+                icon: >-
+                  {{ 'mdi:docker' if is_state(entity, 'running') else 'mdi:alert-circle-outline' }}
+                icon_color: >-
+                  {% set health = states(entity[:-6] ~ '_health') -%}
+                  {% if not is_state(entity, 'running') -%}red
+                  {%- elif health == 'unhealthy' -%}orange
+                  {%- elif health == 'starting' -%}amber
+                  {%- else -%}green
+                  {%- endif %}
+                badge_icon: >-
+                  {{ 'mdi:heart-broken' if states(entity[:-6] ~ '_health') == 'unhealthy' else '' }}
+                badge_color: red
+        show_empty: false
+
+      # Load history, one sparkline tile per container
+      - type: custom:auto-entities
+        card:
+          type: grid
+          columns: 3
+          square: false
+          title: CPU (6 h)
+        card_param: cards
+        sort:
+          method: entity_id
+        filter:
+          include:
+            - entity_id: sensor.nas_*_cpu_percentage
+              options:
+                type: custom:mini-graph-card
+                entities:
+                  - this.entity_id
+                line_color: var(--primary-color)
+                hours_to_show: 6
+                points_per_hour: 6
+                line_width: 2
+                font_size: 70
+                animate: false
+                show:
+                  name: true
+                  icon: false
+                  state: true
+                  legend: false
+                  extrema: false
+                  labels: false
+        show_empty: false
+
+      - type: custom:auto-entities
+        card:
+          type: grid
+          columns: 3
+          square: false
+          title: Memory (6 h)
+        card_param: cards
+        sort:
+          method: entity_id
+        filter:
+          include:
+            - entity_id: sensor.nas_*_memory_percentage
+              options:
+                type: custom:mini-graph-card
+                entities:
+                  - this.entity_id
+                line_color: var(--accent-color)
+                hours_to_show: 6
+                points_per_hour: 6
+                line_width: 2
+                font_size: 70
+                animate: false
+                show:
+                  name: true
+                  icon: false
+                  state: true
+                  legend: false
+                  extrema: false
+                  labels: false
+        show_empty: false

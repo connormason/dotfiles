@@ -105,9 +105,11 @@ control is a **YAML-mode dashboard**: its file sits in [`config/dashboards/`](co
   UI-built `.storage/lovelace.dashboard_main`. Its custom cards load from `.storage/lovelace_resources`, which HACS
   manages and which stays untracked. The built-in `map` dashboard and the auto-generated Overview have no stored cards,
   so they stay as they are.
-- [`dashboards/nas_containers.yaml`](config/dashboards/nas_containers.yaml) is the NAS container overview: a table of
-  every `sensor.nas_*_state` with the container's uptime, and a banner that appears while any container is stopped. It
-  reads the [Monitor Docker](#monitor-docker) sensors.
+- [`dashboards/nas_containers.yaml`](config/dashboards/nas_containers.yaml) is the NAS container overview: running /
+  total / stopped tiles, a banner that appears while any container is stopped, one Mushroom tile per container (state,
+  health, uptime, CPU and memory), and CPU and memory sparklines. It reads the [Monitor Docker](#monitor-docker)
+  sensors, and every per-container section is an `auto-entities` glob over `sensor.nas_*_<metric>`, so a new container
+  appears without a dashboard edit. It needs the HACS frontend cards `auto-entities`, `mushroom` and `mini-graph-card`.
 
 ## Monitor Docker<a name="monitor-docker"></a>
 
