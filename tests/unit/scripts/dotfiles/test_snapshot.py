@@ -1,5 +1,5 @@
 """
-Unit tests for scripts/snapshot/snapshot.py
+Unit tests for scripts/dotfiles/snapshot.py
 """
 # The `# pragma: allowlist secret` markers on the fake-credential fixtures push those lines past the width limit
 # ruff: noqa: E501
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 REPO_ROOT   = Path(__file__).resolve().parents[4]
-SCRIPT_PATH = REPO_ROOT / 'scripts' / 'snapshot' / 'snapshot.py'
+SCRIPT_PATH = REPO_ROOT / 'scripts' / 'dotfiles' / 'snapshot.py'
 
 # Inherited variables that would leak the developer's own configuration into the tests
 _SCRUBBED_VARS: tuple[str, ...] = (

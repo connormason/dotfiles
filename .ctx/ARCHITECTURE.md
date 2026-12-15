@@ -41,7 +41,7 @@ ordered base first, then overlays in file order. Full contract in [`bootstrap/RE
   `~/.dotfiles-backup/<timestamp>/`. Package inventory: [`stow/README.md`](../stow/README.md).
 - **`scripts/dotfiles/render.py`**: renders JSON settings files that apps rewrite at runtime (`render/<target>.json`
   fragments merged across layers, with a drift guard).
-- **`scripts/dotfiles/rollback.sh`** and **`scripts/snapshot/snapshot.py`**: undo a stow run (unstow across layers,
+- **`scripts/dotfiles/rollback.sh`** and **`scripts/dotfiles/snapshot.py`**: undo a stow run (unstow across layers,
   unrender, restore `~/.dotfiles-backup/<stamp>` files) and record/diff the managed state of `$HOME`
   (`run.py snapshot`, `snapshot-diff`) to verify it.
 - **`run.py doctor`**: verifies tools, the overlay registry, python, uv, the git version (>= 2.36, for the per-remote

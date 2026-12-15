@@ -456,7 +456,7 @@ transferred. `secrets.yaml` is not copied either: `ha-push` renders
 Wrappers over the layered dev-env engine: [`stow.sh`](../stow.sh),
 [`scripts/dotfiles/render.py`](../scripts/dotfiles/render.py), and
 [`scripts/dotfiles/markedit_sync.py`](../scripts/dotfiles/markedit_sync.py), and
-[`scripts/snapshot/snapshot.py`](../scripts/snapshot/snapshot.py), plus `track-claude`, which runs its own logic.
+[`scripts/dotfiles/snapshot.py`](../scripts/dotfiles/snapshot.py), plus `track-claude`, which runs its own logic.
 `stow`, `render`, `markedit-push`, `markedit-pull`, `snapshot`, and `snapshot-diff` forward their flags and exit with
 the underlying script's return code.
 
@@ -466,8 +466,8 @@ the underlying script's return code.
 | `render`        | `scripts/dotfiles/render.py`             | `[TARGET...]`, `--diff`, `--check`, `--force`, `-v/--verbose`         |
 | `markedit-push` | `scripts/dotfiles/markedit_sync.py push` | `-n/--dry-run`, `-v/--verbose`                                        |
 | `markedit-pull` | `scripts/dotfiles/markedit_sync.py pull` | `-n/--dry-run`, `--force`, `-v/--verbose`                             |
-| `snapshot`      | `scripts/snapshot/snapshot.py take`      | `LABEL`, `--probe-remote NAME=URL`, `--ssh-host HOST`, `--force`      |
-| `snapshot-diff` | `scripts/snapshot/snapshot.py diff`      | `BEFORE AFTER`, `--allowlist FILE`, `--allow-mixed-context`           |
+| `snapshot`      | `scripts/dotfiles/snapshot.py take`      | `LABEL`, `--probe-remote NAME=URL`, `--ssh-host HOST`, `--force`      |
+| `snapshot-diff` | `scripts/dotfiles/snapshot.py diff`      | `BEFORE AFTER`, `--allowlist FILE`, `--allow-mixed-context`           |
 | `track-claude`  | (moves files, then `stow.sh claude`)     | `-n/--dry-run`                                                        |
 
 ```bash
@@ -484,7 +484,8 @@ versions, and the Claude Code and VS Code settings) to
 `snapshot-diff BEFORE AFTER` compares two snapshots and exits 0 when identical, 1 on differences, and 2 on an error.
 Both take positional labels, so they are `run.py`-only (the generated `Makefile` has no targets for them). The script's
 `--home`, `--repo`, and `--state-dir` options are reachable by running it directly. See
-[`scripts/snapshot/README.md`](../scripts/snapshot/README.md) for what is recorded, redaction, and allowlists.
+[`scripts/dotfiles/README.md`](../scripts/dotfiles/README.md#snapshotpy) for what is recorded, redaction, and
+allowlists.
 
 ```bash
 python3 run.py snapshot before-change

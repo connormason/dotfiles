@@ -83,7 +83,7 @@ class TestRegistration:
         """
         Test that the configured script path exists in the repository
         """
-        assert SNAPSHOT_SCRIPT == DOTFILES_DIR / 'scripts' / 'snapshot' / 'snapshot.py'
+        assert SNAPSHOT_SCRIPT == DOTFILES_DIR / 'scripts' / 'dotfiles' / 'snapshot.py'
         assert SNAPSHOT_SCRIPT.is_file()
 
     @pytest.mark.parametrize('name', ['snapshot', 'snapshot-diff'])

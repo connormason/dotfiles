@@ -124,7 +124,7 @@ python3 run.py medialink once --dry-run
 
 `bootstrap`, `stow`, `render`, `markedit-push`, `markedit-pull`, `snapshot`, and `snapshot-diff` wrap
 `bootstrap/bootstrap.sh`, `stow.sh`, `scripts/dotfiles/render.py`, `scripts/dotfiles/markedit_sync.py`, and
-`scripts/snapshot/snapshot.py`; `doctor`
+`scripts/dotfiles/snapshot.py`; `doctor`
 and `track-claude` run their own logic in `run.py`; `test` and its `test-*` siblings run subsets of the suite through
 the uv wrapper. (`doctor` belongs to the Setup & Environment group and `bootstrap` to Bootstrap & Deploy; the grouping is only the help layout.) See [`docs/RUN_PY_REFERENCE.md`](../docs/RUN_PY_REFERENCE.md) for options. They are stdlib-only, so bare
 `python3 run.py <command>` works (see the note above).

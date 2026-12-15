@@ -57,7 +57,7 @@ TRACK_CLAUDE_PREFLIGHT_LINES: int = 8
 #   - markedit-push: Copy the tracked MarkEdit config into the app's sandboxed container
 #   - markedit-pull: Copy in-app MarkEdit config edits back into the repo
 #   - track-claude:  Ingest local ~/.claude agents/commands/skills/hooks/rules into the ``claude`` stow package
-#   - snapshot:      Record the dotfiles-managed machine state under a label (scripts/snapshot/snapshot.py)
+#   - snapshot:      Record the dotfiles-managed machine state under a label (scripts/dotfiles/snapshot.py)
 #   - snapshot-diff: Compare two snapshots; exit 1 on differences
 # ==================================================================================================
 
@@ -473,7 +473,7 @@ class TrackClaudeCommand(Command):
 
 class SnapshotCommand(Command):
     """
-    Record a snapshot of the dotfiles-managed machine state (scripts/snapshot/snapshot.py)
+    Record a snapshot of the dotfiles-managed machine state (scripts/dotfiles/snapshot.py)
     """
     name:        ClassVar[str]  = 'snapshot'
     group:       ClassVar[str]  = 'Dotfiles'
