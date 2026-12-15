@@ -438,7 +438,7 @@ repos:
           - tomli
 
   - repo: https://github.com/google/keep-sorted
-    rev: v0.11.0
+    rev: v0.11.1
     hooks:
 
       # Language-agnostic auto-sorting between two markers
