@@ -604,6 +604,7 @@ class TestSecretsRender:
             tmp_path,
             SERVICES_DIR,
             'pihole_web_password=hunter2-test-value',
+            'copyparty_admin_password=copyparty-test-value',
             json.dumps({'dozzle_users': [DOZZLE_USER]}),  # enabled Dozzle requires its users
         )
         assert code == 0, output
