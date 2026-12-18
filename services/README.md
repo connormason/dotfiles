@@ -532,6 +532,12 @@ There is no anonymous access. The password is the vault variable `copyparty_admi
 `compose.yml` hands it to copyparty as `-a 'admin:${COPYPARTY_ADMIN_PW}'`: the config file's `[accounts]` section does
 not expand environment variables (the login would be the literal text), but command-line arguments do.
 
+Requests arrive through `caddy`, so `[global]` sets `rproxy: -1` (the client is the last `x-forwarded-for` entry, which
+caddy wrote) and `xff-src: 172.16.0.0/12` (copyparty honors that header only from Docker's private ranges, where caddy
+sits on `nas-network`). Without them copyparty logs a warning on every request and records caddy's address as the
+client. A direct connection to host port `3923` also arrives from a Docker address, so such a client could forge its
+logged IP; nothing is anonymous, so that is the only exposure.
+
 The container runs as uid 1000, so its two host directories must exist and be owned by that user before the first start,
 or Docker creates them as root and the app cannot write: `/storage/media/copyparty` (the share) and
 `/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). The
