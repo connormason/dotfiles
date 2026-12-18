@@ -534,9 +534,11 @@ not expand environment variables (the login would be the literal text), but comm
 
 The container runs as uid 1000, so its two host directories must exist and be owned by that user before the first start,
 or Docker creates them as root and the app cannot write: `/storage/media/copyparty` (the share) and
-`/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). Like the
-Caddyfile, `copyparty.conf` is a single-file bind mount: after editing it, run `docker restart copyparty`. The image tag
-is pinned; bump it in `compose.yml` to upgrade.
+`/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). The
+`services` role creates both from `services_host_dirs`, so provision (`run.py nas-provision --tags services`) before the
+first `run.py nas-deploy copyparty`; CI and `nas-deploy` do not create them. Like the Caddyfile, `copyparty.conf` is a
+single-file bind mount: after editing it, run `docker restart copyparty`. The image tag is pinned; bump it in
+`compose.yml` to upgrade.
 
 ### `netwatch`<a name="netwatch"></a>
 

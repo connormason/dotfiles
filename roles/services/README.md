@@ -18,6 +18,7 @@ All of `tasks/main.yml`, in order.
 | Create per-service secret directories | Ensures `~/docker/<svc>/` exists for every template found, but only for a service that has a `compose.yml` (tag `secrets`)                                                                                                                                               |
 | Render per-service secret files       | Renders each such `env.j2` to `~/docker/<svc>/.env`, mode `0600`, no diff output; same `compose.yml` condition (tag `secrets`)                                                                                                                                           |
 | Render Dozzle's users file            | A block, only when the checkout has `services/dozzle/compose.yml` (tag `secrets`): asserts `dozzle_users` is a non-empty list of users with bcrypt `password_hash`es, creates `~/docker/dozzle/`, and renders `users.yml.j2` to `users.yml`, mode `0600`, no diff output |
+| Create host directories…              | Creates each `services_host_dirs` path (with `become`), owned by the SSH user, mode `0755`, so Docker never creates a bind-mount source as root; not under `--tags secrets`, and `run.py nas-deploy` / CI never run it                                                   |
 | Look up the host render group         | `getent group render`; feeds the next task                                                                                                                                                                                                                               |
 | Assert Jellyfin's group_add matches…  | Fails the run when the checkout's `services/jellyfin/compose.yml` `group_add` lacks the host's `render` GID, which would silently drop Jellyfin back to CPU transcoding                                                                                                  |
 | Deploy all services                   | Runs `~/docker/deploy.sh all` as the SSH user, async (3600 s, polled every 15 s); changed only when containers start, recreate, create, or pull; skipped under `--check`                                                                                                 |
@@ -28,6 +29,7 @@ All of `tasks/main.yml`, in order.
 | --------------------- | -------------------------------- | --------------------------------------------------------- |
 | `services_target_dir` | `~/docker` (the SSH user's home) | Must match `docker_dir` in the `docker` role              |
 | `services_source_dir` | `{{ playbook_dir }}/../services` | The checkout's `services/` on the machine running Ansible |
+| `services_host_dirs`  | copyparty's share and index dirs | Host paths created for the SSH user before the deploy     |
 
 ## Per-service secrets
 

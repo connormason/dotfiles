@@ -408,6 +408,58 @@ class TestServicesRole:
         """
         assert _defaults('services')['services_target_dir'] == _defaults('docker')['docker_dir']
 
+    def test_host_dirs_are_created_for_the_ssh_user_before_the_deploy(self) -> None:
+        """
+        Test that bind-mount sources are owned by the SSH user and exist before deploy.sh could create them as root
+        """
+        names = [task['name'] for task in _tasks('services')]
+        assert names.index('Create host directories for container bind mounts') < names.index('Deploy all services')
+
+        task = _task('services', 'Create host directories for container bind mounts')
+        assert task['become'] is True
+        assert task['ansible.builtin.file']['state'] == 'directory'
+        assert task['ansible.builtin.file']['owner'] == "{{ ansible_facts['user_id'] }}"
+        assert 'secrets' not in task.get('tags', [])
+
+    def test_copyparty_bind_mounts_are_all_provisioned_host_dirs(self) -> None:
+        """
+        Test that every writable host path in copyparty's compose file is listed in services_host_dirs
+
+        Guards adding a bind mount to the compose file without telling Ansible, which Docker would then create as root
+        """
+        compose = yaml.safe_load((SERVICES_DIR / 'copyparty' / 'compose.yml').read_text(encoding='utf-8'))
+        volumes = compose['services']['copyparty']['volumes']
+        writable = {
+            volume.split(':')[0]
+            for volume in volumes
+            if volume.startswith('/') and not volume.endswith(':ro')
+        }
+        assert writable == set(_defaults('services')['services_host_dirs'])
+
+    @needs_ansible
+    def test_host_dirs_are_created_and_stay_unchanged_on_a_rerun(self, tmp_path: Path) -> None:
+        """
+        Test that the task creates nested directories, owned by the running user, and is idempotent
+        """
+        play = _play_text([
+            {'ansible.builtin.setup': {'gather_subset': ['min']}},
+            _task('services', 'Create host directories for container bind mounts'),
+        ])
+        dirs = [tmp_path / 'media' / 'copyparty', tmp_path / 'media' / 'config' / 'copyparty']
+        args = ['-e', json.dumps({'services_host_dirs': [str(d) for d in dirs], 'ansible_become': False})]
+
+        code, output = _run_play(tmp_path, play, *args)
+        assert code == 0, output
+        for directory in dirs:
+            assert directory.is_dir()
+            assert directory.stat().st_uid == os.getuid()
+            assert directory.stat().st_mode & 0o777 == 0o755
+        assert 'changed=1' in output, output
+
+        code, output = _run_play(tmp_path, play, *args)
+        assert code == 0, output
+        assert 'changed=0' in output, output
+
 
 class TestDockerRole:
     """
