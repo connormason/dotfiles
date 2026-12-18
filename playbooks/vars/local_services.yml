@@ -13,3 +13,4 @@ local_services_default:
   - {name: filebrowser, port: 80}
   - {name: smokeping, port: 80}
   - {name: dozzle, port: 8080}
+  - {name: copyparty, port: 3923}

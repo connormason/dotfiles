@@ -1,0 +1,35 @@
+---
+services:
+  copyparty:
+    image: copyparty/ac:1.20.29
+    container_name: copyparty
+    restart: unless-stopped
+    # Same uid as the NAS user, so uploads land owned by it
+    user: "1000:1000"
+    # Holds COPYPARTY_ADMIN_PW, rendered by the `services` Ansible role from copyparty/env.j2
+    env_file: copyparty/.env
+    # `$$` stops compose interpolating the variable; copyparty expands ${COPYPARTY_ADMIN_PW} itself at startup. The
+    # [accounts] section of copyparty.conf does not expand variables, which is why the login is passed with -a.
+    command: ["-a", "admin:$${COPYPARTY_ADMIN_PW}"]
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Volumes and flags; single-file bind mount of a tracked file, so `docker restart copyparty` after editing it
+      - ./copyparty/copyparty.conf:/cfg/copyparty.conf:ro
+      # Writable share: the only place copyparty can change anything
+      - /storage/media/copyparty:/w/inbox
+      # Browse-only view of the pool, like filebrowser: the :ro mount holds whatever the config grants
+      - /storage:/w/storage:ro
+      # File index and thumbnails. A host directory owned by uid 1000 (a named volume would be
+      # root-owned, and this container runs unprivileged); under config/ so the nightly restic backup covers it
+      - /storage/media/config/copyparty:/data
+    ports:
+      - "3923:3923"
+    stop_grace_period: 15s
+    healthcheck:
+      # "/._" keeps the probe out of copyparty's request log
+      test: ["CMD-SHELL", "wget --spider -q 127.0.0.1:3923/?reset=/._"]
+      interval: 1m
+      timeout: 2s
+      retries: 5
+      start_period: 15s

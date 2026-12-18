@@ -54,6 +54,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`docker-proxy`](#docker-proxy)
   - [`dozzle`](#dozzle)
   - [`filebrowser`](#filebrowser)
+  - [`copyparty`](#copyparty)
   - [`netwatch`](#netwatch)
   - [`smokeping`](#smokeping)
 - [Data flow](#data-flow)
@@ -90,6 +91,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0` | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
 | `dozzle`         | `amir20/dozzle:v11.6.3`               | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
 | `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`    | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
+| `copyparty`      | `copyparty/ac:1.20.29`                | `3923/tcp`                                      | File server with uploads (resumable, deduplicating) and browse  |
 | `netwatch`       | `nas-netwatch:local` (built)          | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
 | `smokeping`      | `lscr.io/linuxserver/smokeping`       | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
 
@@ -145,6 +147,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://filebrowser.local`  | `filebrowser:80`    |
 | `http://smokeping.local`    | `smokeping:80`      |
 | `http://dozzle.local`       | `dozzle:8080`       |
+| `http://copyparty.local`    | `copyparty:3923`    |
 
 `homeassistant.local` is announced by Home Assistant OS itself and is not part of this list. `ntfy` is loopback-only,
 and `flaresolverr` and `medialink` have no web UI, so none of the three has a name.
@@ -511,6 +514,30 @@ docker logs filebrowser 2>&1 | grep -i password
 Like the Caddyfile, `config.yaml` is a single-file bind mount: after editing it, run `docker restart filebrowser`. The
 `stable` tag floats, so the image only updates through the manual pull in [Refreshing images](#refreshing-images).
 
+### `copyparty`<a name="copyparty"></a>
+
+[copyparty](https://github.com/9001/copyparty), a file server built for uploads (resumable and parallel, so large files
+survive a dropped connection), on `http://copyparty.local` (host port `3923`). The `ac` image edition adds ffmpeg for
+audio and video thumbnails. It is a trial next to [`filebrowser`](#filebrowser); nothing else depends on it.
+
+[`copyparty/copyparty.conf`](copyparty/copyparty.conf) defines two volumes, both visible only to the `admin` login:
+
+| URL path   | Host path                  | Access                                                               |
+| ---------- | -------------------------- | -------------------------------------------------------------------- |
+| `/inbox`   | `/storage/media/copyparty` | read, write, move, delete, admin; the only place it can change files |
+| `/storage` | `/storage`                 | read only; the mount is `:ro` as well                                |
+
+There is no anonymous access. The password is the vault variable `copyparty_admin_password`, rendered by
+[`copyparty/env.j2`](copyparty/env.j2) into `~/docker/copyparty/.env` (see [Secrets](#secrets) for the first deploy).
+`compose.yml` hands it to copyparty as `-a 'admin:${COPYPARTY_ADMIN_PW}'`: the config file's `[accounts]` section does
+not expand environment variables (the login would be the literal text), but command-line arguments do.
+
+The container runs as uid 1000, so its two host directories must exist and be owned by that user before the first start,
+or Docker creates them as root and the app cannot write: `/storage/media/copyparty` (the share) and
+`/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). Like the
+Caddyfile, `copyparty.conf` is a single-file bind mount: after editing it, run `docker restart copyparty`. The image tag
+is pinned; bump it in `compose.yml` to upgrade.
+
 ### `netwatch`<a name="netwatch"></a>
 
 Temporary diagnostic for internet outages, built from [`netwatch/`](netwatch/netwatch.py). Every 5 seconds it pings the
@@ -566,7 +593,9 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 │   ├── radarr/
 │   ├── prowlarr/
 │   ├── ntfy/
-│   └── smokeping/
+│   ├── smokeping/
+│   └── copyparty/
+├── copyparty/              # copyparty's writable share (/inbox)
 ├── downloads/
 │   └── complete/           # Transmission's download directory; medialink links from here
 │       ├── tv/

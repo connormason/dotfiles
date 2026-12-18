@@ -56,6 +56,10 @@
               url: http://filebrowser.local
               check-url: http://filebrowser:80
               icon: di:filebrowser
+            - title: copyparty
+              url: http://copyparty.local
+              check-url: http://copyparty:3923/?reset=/._
+              icon: di:copyparty
             - title: SmokePing
               url: http://smokeping.local
               check-url: http://smokeping:80/smokeping/
