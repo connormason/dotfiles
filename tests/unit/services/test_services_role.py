@@ -165,6 +165,8 @@ def _render_secrets(tmp_path: Path, source: Path, *extra_vars: str) -> tuple[int
         '--diff',
         '-e', f'services_source_dir={source}',
         '-e', f'services_target_dir={target}',
+        # The host-directory task also carries the secrets tag, and its real paths are under /storage: never touch those
+        '-e', json.dumps({'services_host_directories': []}),
     ]
     for var in extra_vars:
         args += ['-e', var]
@@ -340,9 +342,13 @@ class TestServicesRole:
     def test_only_the_secret_tasks_carry_the_secrets_tag(self) -> None:
         """
         Test that the secrets tag reaches exactly the discovery, directory, render, and Dozzle users-file tasks
+
+        The host-directory task is the one non-secret member: the documented first deploy of a service runs only
+        ``--tags secrets``, and that step must leave the service's bind-mount sources in place
         """
         tagged = {task['name'] for task in _tasks('services') if 'secrets' in task.get('tags', [])}
         assert tagged == {
+            HOST_DIRS_TASK,
             'Find per-service secret templates',
             'Create per-service secret directories',
             'Render per-service secret files',
