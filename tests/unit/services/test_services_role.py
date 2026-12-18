@@ -421,46 +421,6 @@ class TestServicesRole:
         assert task['ansible.builtin.file']['owner'] == "{{ ansible_facts['user_id'] }}"
         assert 'secrets' not in task.get('tags', [])
 
-    def test_writable_bind_mounts_are_all_provisioned_host_dirs(self) -> None:
-        """
-        Test that the writable host paths of copyparty and Homarr are exactly the services_host_dirs
-
-        Guards adding a bind mount to a compose file without telling Ansible, which Docker would then create as root
-        """
-        writable: set[str] = set()
-        for service in ('copyparty', 'homarr'):
-            compose = yaml.safe_load((SERVICES_DIR / service / 'compose.yml').read_text(encoding='utf-8'))
-            writable |= {
-                volume.split(':')[0]
-                for volume in compose['services'][service]['volumes']
-                if volume.startswith('/') and not volume.endswith(':ro')
-            }
-        assert writable == set(_defaults('services')['services_host_dirs'])
-
-    @needs_ansible
-    def test_host_dirs_are_created_and_stay_unchanged_on_a_rerun(self, tmp_path: Path) -> None:
-        """
-        Test that the task creates nested directories, owned by the running user, and is idempotent
-        """
-        play = _play_text([
-            {'ansible.builtin.setup': {'gather_subset': ['min']}},
-            _task('services', 'Create host directories for container bind mounts'),
-        ])
-        dirs = [tmp_path / 'media' / 'copyparty', tmp_path / 'media' / 'config' / 'copyparty']
-        args = ['-e', json.dumps({'services_host_dirs': [str(d) for d in dirs], 'ansible_become': False})]
-
-        code, output = _run_play(tmp_path, play, *args)
-        assert code == 0, output
-        for directory in dirs:
-            assert directory.is_dir()
-            assert directory.stat().st_uid == os.getuid()
-            assert directory.stat().st_mode & 0o777 == 0o755
-        assert 'changed=1' in output, output
-
-        code, output = _run_play(tmp_path, play, *args)
-        assert code == 0, output
-        assert 'changed=0' in output, output
-
 
 class TestDockerRole:
     """
@@ -659,6 +619,7 @@ class TestSecretsRender:
             'pihole_web_password=hunter2-test-value',
             'copyparty_admin_password=copyparty-test-value',
             'homarr_secret_encryption_key=' + '0' * 64,
+            'immich_db_password=immich-test-value',
             json.dumps({'dozzle_users': [DOZZLE_USER]}),  # enabled Dozzle requires its users
         )
         assert code == 0, output
@@ -875,3 +836,97 @@ class TestRenderGroupCheck:
         """
         compose = yaml.safe_load((SERVICES_DIR / 'jellyfin' / 'compose.yml').read_text(encoding='utf-8'))
         assert all(str(gid).isdigit() for gid in compose['services']['jellyfin']['group_add'])
+
+
+# ==================================================================================================
+# Host directories
+# ==================================================================================================
+
+
+HOST_DIRS_TASK = 'Create host directories for container bind mounts'
+
+
+def _host_dirs_play() -> str:
+    """
+    Build a localhost play that runs the production host-directory task after a minimal fact gather
+
+    The task names its owner and group through ``ansible_facts``, which the ``min`` fact subset provides.
+    """
+    facts = {'ansible.builtin.setup': {'gather_subset': ['min']}}
+    return _play_text([facts, _without_become(_task('services', HOST_DIRS_TASK))])
+
+
+@needs_ansible
+class TestHostDirectories:
+    """
+    Real-run tests of the task that creates bind-mount sources before the first deploy
+    """
+    def _run(self, tmp_path: Path, source: Path, directories: list[dict[str, str]]) -> tuple[int, str]:
+        """
+        Run the production task against a throwaway services tree and a list of directories
+        """
+        extra = json.dumps({'services_source_dir': str(source), 'services_host_dirs': directories})
+        return _run_play(tmp_path, _host_dirs_play(), '-e', extra)
+
+    def test_creates_directories_for_an_enabled_service_idempotently(self, tmp_path: Path) -> None:
+        """
+        Test that nested directories appear owned by the running user with their modes, and a rerun changes nothing
+        """
+        source = tmp_path / 'services'
+        _write(source / 'on' / 'compose.yml', 'services: {}\n')
+
+        library  = tmp_path / 'data' / 'library'
+        database = tmp_path / 'data' / 'config' / 'db'
+        wanted   = [
+            {'service': 'on', 'path': str(library)},
+            {'service': 'on', 'path': str(database), 'mode': '0700'},
+        ]
+
+        code, output = self._run(tmp_path, source, wanted)
+        assert code == 0, output
+        assert 'changed=1' in output, output
+        assert library.stat().st_mode  & 0o777 == 0o755
+        assert database.stat().st_mode & 0o777 == 0o700
+        assert library.stat().st_uid   == os.getuid()
+        assert database.stat().st_uid  == os.getuid()
+
+        code, output = self._run(tmp_path, source, wanted)
+        assert code == 0, output
+        assert 'changed=0' in output, output
+
+    def test_skips_a_disabled_service(self, tmp_path: Path) -> None:
+        """
+        Test that a service with only compose.yml.disabled gets no directories
+        """
+        source = tmp_path / 'services'
+        _write(source / 'off' / 'compose.yml.disabled', 'services: {}\n')
+
+        skipped = tmp_path / 'data' / 'skipped'
+        code, output = self._run(tmp_path, source, [{'service': 'off', 'path': str(skipped)}])
+        assert code == 0, output
+        assert not skipped.exists()
+
+
+class TestHostDirectoryDefaults:
+    """
+    Guards that tie services_host_dirs to the compose files that mount them
+    """
+    def test_every_writable_bind_mount_of_a_listed_service_is_created(self) -> None:
+        """
+        Test that each writable host path a listed service mounts has an entry, so Docker never creates it as root
+
+        Guards adding a bind mount to a compose file without telling Ansible
+        """
+        entries = _defaults('services')['services_host_dirs']
+        assert entries, 'services_host_dirs is empty'
+
+        for service in sorted({entry['service'] for entry in entries}):
+            compose = yaml.safe_load((SERVICES_DIR / service / 'compose.yml').read_text(encoding='utf-8'))
+            mounted = {
+                volume.split(':')[0]
+                for definition in compose['services'].values()
+                for volume in definition.get('volumes', [])
+                if volume.startswith('/') and not volume.endswith(':ro')
+            }
+            listed = {entry['path'] for entry in entries if entry['service'] == service}
+            assert mounted == listed, f'{service}: compose mounts {sorted(mounted)}, defaults list {sorted(listed)}'

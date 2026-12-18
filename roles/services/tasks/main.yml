@@ -112,19 +112,22 @@
       diff: false
 
 # Bind-mount sources for containers that run as the SSH user (see services_host_dirs). Enforcing owner and mode is safe
-# here: unlike PiHole's config directory, nothing in a container re-chmods these. Not tagged secrets, since no secret is
-# involved; and `run.py nas-deploy` (also the CI path) never runs it, so provision once before a service first starts.
+# here: unlike PiHole's config directory, nothing in a container re-chmods these. A service without a compose.yml in the
+# checkout (disabled) gets none. Not tagged secrets, since no secret is involved; and `run.py nas-deploy` (also the CI
+# path) never runs it, so provision once before a service first starts.
 - name: Create host directories for container bind mounts
   become: true
   ansible.builtin.file:
-    path: "{{ services_host_dir }}"
+    path: "{{ services_host_dir.path }}"
     state: directory
     owner: "{{ ansible_facts['user_id'] }}"
     group: "{{ ansible_facts['user_gid'] }}"
-    mode: "0755"
+    mode: "{{ services_host_dir.mode | default('0755') }}"
   loop: "{{ services_host_dirs }}"
   loop_control:
     loop_var: services_host_dir
+    label: "{{ services_host_dir.path }}"
+  when: (services_source_dir ~ '/' ~ services_host_dir.service ~ '/compose.yml') is file
 
 # Jellyfin reaches the iGPU through /dev/dri by joining the host's render group, which compose names by numeric GID
 # (group_add). Debian assigns that GID at install time, so a rebuilt host can differ and silently fall back to CPU

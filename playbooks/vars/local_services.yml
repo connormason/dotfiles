@@ -15,3 +15,4 @@ local_services_default:
   - {name: dozzle, port: 8080}
   - {name: copyparty, port: 3923}
   - {name: homarr, port: 7575}
+  - {name: immich, port: 2283}
