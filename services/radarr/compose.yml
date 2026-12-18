@@ -1,7 +1,7 @@
 ---
 services:
   radarr:
-    image: linuxserver/radarr
+    image: linuxserver/radarr:6.4.4.10685-ls324@sha256:084b3b2ab1d0ef930660727259546a241f2bdf67c9ed085d54bf1486a6887c9b
     container_name: radarr
     restart: unless-stopped
     environment:

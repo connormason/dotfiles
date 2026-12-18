@@ -160,3 +160,18 @@ Each lesson follows this pattern:
 - **Rule**: Before removing a call's output mode, grep what reads the result or exception (`.stdout`, `.stderr`,
   `handle_command_error`). A caller that parses output keeps live progress with `tee=True`; do not rely on a green test
   suite, since the fakes return canned `CompletedProcess` objects.
+
+### A registry client that passes its unit tests can still report "up to date" from a truncated or empty reply
+
+- **Context**: Building `run.py nas-outdated` (`cli/utils/registry.py`): anonymous registry v2 reads for tag lists and
+  digests, compared against the images pinned in `services/`.
+- **Mistake**: The first run against real registries showed every digest lookup failing and Immich as "current" while
+  Renovate saw v4.0.0. Registries return header names in different cases (HTTP/2 lowercases them), so a case-sensitive
+  `Docker-Content-Digest` / `Link` lookup found nothing and pagination stopped after one page. Fixing that exposed a
+  second silent failure: a capped page loop returned the first 25,000 of Immich's per-commit ghcr.io tags, and `v4.0.0`
+  sat beyond the cut. ghcr.io lists in push order and accepts only an existing tag as the `last` cursor, so the
+  "continue from a lexical prefix" shortcut returned nothing at all.
+- **Rule**: A tool whose answer is "nothing is newer" must treat an incomplete read as an error, never as that answer:
+  raise on truncation, then fall back deliberately. Check such a tool against the real service and cross-check one
+  result against an independent implementation (here a local `renovate --platform=local --dry-run=lookup` run) before
+  trusting it; scripted fakes encode what the author already believes about the protocol.

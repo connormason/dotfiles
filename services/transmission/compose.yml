@@ -1,7 +1,7 @@
 ---
 services:
   transmission:
-    image: linuxserver/transmission
+    image: linuxserver/transmission:4.1.4-r0-ls367@sha256:5b3c27a96c8a37c878a525ebf377a32032c3a3acfe845ecaa7c3eb10b09c2caa
     container_name: transmission
     restart: unless-stopped
     environment:
