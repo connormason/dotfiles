@@ -39,5 +39,6 @@ alias mv="mv -v"
 # macOS only: Linux's `open` is openvt
 if [[ $OSTYPE == darwin* ]]; then
     alias o="open ."
+    alias markedit="open -a MarkEdit"  # MarkEdit ships no CLI; `open -a` takes any number of files
 fi
 alias clr="clear"

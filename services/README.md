@@ -538,11 +538,19 @@ There is no anonymous access. The password is the vault variable `copyparty_admi
 `compose.yml` hands it to copyparty as `-a 'admin:${COPYPARTY_ADMIN_PW}'`: the config file's `[accounts]` section does
 not expand environment variables (the login would be the literal text), but command-line arguments do.
 
+Requests arrive through `caddy`, so `[global]` sets `rproxy: -1` (the client is the last `x-forwarded-for` entry, which
+caddy wrote) and `xff-src: 172.16.0.0/12` (copyparty honors that header only from Docker's private ranges, where caddy
+sits on `nas-network`). Without them copyparty logs a warning on every request and records caddy's address as the
+client. A direct connection to host port `3923` also arrives from a Docker address, so such a client could forge its
+logged IP; nothing is anonymous, so that is the only exposure.
+
 The container runs as uid 1000, so its two host directories must exist and be owned by that user before the first start,
 or Docker creates them as root and the app cannot write: `/storage/media/copyparty` (the share) and
-`/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). Like the
-Caddyfile, `copyparty.conf` is a single-file bind mount: after editing it, run `docker restart copyparty`. The image tag
-is pinned; bump it in `compose.yml` to upgrade.
+`/storage/media/config/copyparty` (its file index and thumbnails, under the directory the restic job backs up). The
+`services` role creates both from `services_host_dirs`, so provision (`run.py nas-provision --tags services`) before the
+first `run.py nas-deploy copyparty`; CI and `nas-deploy` do not create them. Like the Caddyfile, `copyparty.conf` is a
+single-file bind mount: after editing it, run `docker restart copyparty`. The image tag is pinned; bump it in
+`compose.yml` to upgrade.
 
 ### `immich`<a name="immich"></a>
 
@@ -559,10 +567,11 @@ changes between major versions):
 | `immich-db`    | Postgres with VectorChord; no host port, so only the server reaches it                                 |
 
 The server, Redis and Postgres run as uid 1000 (upstream's rootless layout), so their host directories must exist and be
-owned by that user before the first start, or Docker creates them as root. The `services` role creates them (list
-`services_host_directories` in [`roles/services/defaults/main.yml`](../roles/services/defaults/main.yml); the Postgres
-directory is mode `0700`), on both a full `nas-provision` and the `--tags secrets` step of [Secrets](#secrets), so
-nothing needs creating by hand.
+owned by that user before the first start, or Docker creates them as root. The `services` role creates them from
+`services_host_dirs` ([`roles/services/defaults/main.yml`](../roles/services/defaults/main.yml); the Postgres directory
+is mode `0700`, which Postgres insists on). Provision before the first deploy: `run.py nas-provision --tags services`
+syncs the files, renders `immich/.env`, creates the directories and starts the stack in one run. CI and `nas-deploy` do
+not create directories.
 
 | Host path                        | Holds                                                                            |
 | -------------------------------- | -------------------------------------------------------------------------------- |
@@ -693,8 +702,7 @@ missing or malformed.
 **First deploy of a service with an `env.j2`: render before CI deploys.** The CI deploy renders nothing, and `deploy.sh`
 fails the service with `env file …/<svc>/.env not found` when the file is absent, so a push that adds such a service
 fails its first `deploy-push` run. Render the file from a machine that can SSH to the NAS, then re-run the failed job
-(or `python3 run.py nas-deploy <svc>`). The same step creates the host directories a service lists in
-`services_host_directories` (see [`immich`](#immich)):
+(or `python3 run.py nas-deploy <svc>`):
 
 ```bash
 python3 run.py nas-provision --tags secrets
