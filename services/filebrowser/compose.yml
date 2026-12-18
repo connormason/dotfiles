@@ -1,7 +1,7 @@
 ---
 services:
   filebrowser:
-    image: ghcr.io/gtsteffaniak/filebrowser:stable
+    image: ghcr.io/gtsteffaniak/filebrowser:2.0.2-stable@sha256:de2b4c4d18485ea202ab2cdada5bd25d8f0b8ed071712c8216a67194c31285ae
     container_name: filebrowser
     restart: unless-stopped
     environment:

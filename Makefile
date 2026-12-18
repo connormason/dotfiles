@@ -3,7 +3,7 @@
 #
 # Auto-generated via `run.py makefile`
 #
-.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy ha-pull ha-push stow render markedit-push markedit-pull track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync prune-branches diagnose makefile config
+.PHONY: help install dev shell status doctor clean bootstrap nas-provision nas-deploy nas-outdated ha-pull ha-push stow render markedit-push markedit-pull track-claude inventory-hosts inventory-status update-inventory vault-decrypt vault-encrypt install-uv install-hatch install-hooks prepare-hooks uninstall-hooks run-hooks pre test test-full test-unit test-integration test-cov test-analyze docs-audit lock lock-check lock-upgrade lock-sync prune-branches diagnose makefile config
 
 BRIGHT_CYAN := \033[0;96m
 BRIGHT_GREEN := \033[0;92m
@@ -36,6 +36,7 @@ help: ## Show this help message
 	@echo "    $(BRIGHT_WHITE)bootstrap           $(NC) $(DIM_BRIGHT_WHITE)Run the layered bootstrap stages (bootstrap/bootstrap.sh) on local machine$(NC)"
 	@echo "    $(BRIGHT_WHITE)nas-provision       $(NC) $(DIM_BRIGHT_WHITE)Provision the NAS with the Ansible playbook: system config, the stow engine, then services$(NC)"
 	@echo "    $(BRIGHT_WHITE)nas-deploy          $(NC) $(DIM_BRIGHT_WHITE)Sync services/ to the NAS and run deploy.sh there (the same script CI uses)$(NC)"
+	@echo "    $(BRIGHT_WHITE)nas-outdated        $(NC) $(DIM_BRIGHT_WHITE)Report which pinned service images have a newer release or a rebuilt tag (reads services/, needs no NAS access)$(NC)"
 	@echo "    $(BRIGHT_WHITE)ha-pull             $(NC) $(DIM_BRIGHT_WHITE)Pull the tracked Home Assistant YAML from the HAOS VM into services/homeassistant/config/$(NC)"
 	@echo "    $(BRIGHT_WHITE)ha-push             $(NC) $(DIM_BRIGHT_WHITE)Push services/homeassistant/config/ to the HAOS VM, validate it with 'ha core check', and roll back on failure$(NC)"
 	@echo ""
@@ -124,6 +125,9 @@ nas-provision: ## Provision the NAS with the Ansible playbook: system config, th
 
 nas-deploy: ## Sync services/ to the NAS and run deploy.sh there (the same script CI uses)
 	@python3 run.py nas-deploy
+
+nas-outdated: ## Report which pinned service images have a newer release or a rebuilt tag (reads services/, needs no NAS access)
+	@python3 run.py nas-outdated
 
 ha-pull: ## Pull the tracked Home Assistant YAML from the HAOS VM into services/homeassistant/config/
 	@python3 run.py ha-pull

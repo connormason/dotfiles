@@ -1,0 +1,104 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Opens PRs that bump the container images pinned under services/. Merging one to main deploys it (.github/workflows/deploy.yml). See services/README.md, 'Updating images'.",
+  "extends": [
+    "config:best-practices"
+  ],
+  "enabledManagers": [
+    "docker-compose",
+    "dockerfile"
+  ],
+  "timezone": "America/Los_Angeles",
+  "schedule": [
+    "before 9am on monday"
+  ],
+  "minimumReleaseAge": "3 days",
+  "pinDigests": true,
+  "prConcurrentLimit": 5,
+  "labels": [
+    "images"
+  ],
+  "packageRules": [
+    {
+      "description": "Immich's server and machine-learning images must stay on the same release",
+      "matchPackageNames": [
+        "ghcr.io/immich-app/immich-server",
+        "ghcr.io/immich-app/immich-machine-learning"
+      ],
+      "groupName": "immich"
+    },
+    {
+      "description": "Immich's Postgres carries the vector-search extensions and its tag encodes their versions: bump it only after reading the Immich release notes, so it opens a PR only when ticked on the dependency dashboard",
+      "matchPackageNames": [
+        "ghcr.io/immich-app/postgres"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new valkey major changes the on-disk format and defaults; approve it from the dependency dashboard",
+      "matchPackageNames": [
+        "docker.io/valkey/valkey"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The build-only Dockerfiles track one Python line (3.12-slim); Renovate calls 3.12 -> 3.13 a minor bump, so only digest refreshes of the pinned line are allowed",
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Stateless tools with no data worth protecting: merge minor, patch and digest bumps once checks pass (which deploys them)",
+      "matchPackageNames": [
+        "amir20/dozzle",
+        "glanceapp/glance",
+        "ghcr.io/flaresolverr/flaresolverr"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "linuxserver tags look like 4.0.20.3014-ls2; the default Docker versioning treats the -lsN suffix as a different release line and would never offer -ls3. One rule per tag shape.",
+      "matchPackageNames": [
+        "linuxserver/sonarr",
+        "linuxserver/radarr",
+        "linuxserver/prowlarr"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "linuxserver tags such as 4.1.4-r0-ls367 and 2.9.0-r0-ls194 (the -rN is the Alpine package revision)",
+      "matchPackageNames": [
+        "linuxserver/transmission",
+        "lscr.io/linuxserver/smokeping"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "linuxserver/plex tags such as 1.43.5.11079-b3b13e506-ls330; the git hash is skipped, not compared",
+      "matchPackageNames": [
+        "linuxserver/plex"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-b[0-9a-f]+-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "linuxserver/jellyfin tags such as 12.4ubu2604-ls57; the Ubuntu base is part of the release line",
+      "matchPackageNames": [
+        "linuxserver/jellyfin"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?<compatibility>ubu\\d+)-ls(?<revision>\\d+)$"
+    }
+  ]
+}
