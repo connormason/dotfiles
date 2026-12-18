@@ -558,12 +558,11 @@ changes between major versions):
 | `immich-redis` | Valkey, for the job queue                                                                              |
 | `immich-db`    | Postgres with VectorChord; no host port, so only the server reaches it                                 |
 
-The server, Redis and Postgres run as uid 1000 (upstream's rootless layout), so the host directories must exist and be
-owned by that user before the first start, or Docker creates them as root:
-
-```bash
-mkdir -p /storage/media/immich /storage/media/config/immich/postgres /storage/media/config/immich/redis
-```
+The server, Redis and Postgres run as uid 1000 (upstream's rootless layout), so their host directories must exist and be
+owned by that user before the first start, or Docker creates them as root. The `services` role creates them (list
+`services_host_directories` in [`roles/services/defaults/main.yml`](../roles/services/defaults/main.yml); the Postgres
+directory is mode `0700`), on both a full `nas-provision` and the `--tags secrets` step of [Secrets](#secrets), so
+nothing needs creating by hand.
 
 | Host path                        | Holds                                                                            |
 | -------------------------------- | -------------------------------------------------------------------------------- |
@@ -694,7 +693,8 @@ missing or malformed.
 **First deploy of a service with an `env.j2`: render before CI deploys.** The CI deploy renders nothing, and `deploy.sh`
 fails the service with `env file …/<svc>/.env not found` when the file is absent, so a push that adds such a service
 fails its first `deploy-push` run. Render the file from a machine that can SSH to the NAS, then re-run the failed job
-(or `python3 run.py nas-deploy <svc>`):
+(or `python3 run.py nas-deploy <svc>`). The same step creates the host directories a service lists in
+`services_host_directories` (see [`immich`](#immich)):
 
 ```bash
 python3 run.py nas-provision --tags secrets

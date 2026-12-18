@@ -822,3 +822,100 @@ class TestRenderGroupCheck:
         """
         compose = yaml.safe_load((SERVICES_DIR / 'jellyfin' / 'compose.yml').read_text(encoding='utf-8'))
         assert all(str(gid).isdigit() for gid in compose['services']['jellyfin']['group_add'])
+
+
+# ==================================================================================================
+# Host directories
+# ==================================================================================================
+
+
+HOST_DIRS_TASK = 'Create host directories for services'
+
+
+def _host_dirs_play() -> str:
+    """
+    Build a localhost play that runs the production host-directory task after a minimal fact gather
+
+    The task names its owner through ``ansible_facts['user_id']``, which the ``min`` fact subset provides.
+    """
+    facts = {'ansible.builtin.setup': {'gather_subset': ['min']}}
+    return _play_text([facts, _without_become(_task('services', HOST_DIRS_TASK))])
+
+
+@needs_ansible
+class TestHostDirectories:
+    """
+    Real-run tests of the task that creates bind-mount sources before the first deploy
+    """
+    def _run(self, tmp_path: Path, source: Path, directories: list[dict[str, str]]) -> tuple[int, str]:
+        """
+        Run the production task against a throwaway services tree and a list of directories
+        """
+        extra = json.dumps({'services_source_dir': str(source), 'services_host_directories': directories})
+        return _run_play(tmp_path, _host_dirs_play(), '-e', extra)
+
+    def test_creates_directories_for_an_enabled_service_idempotently(self, tmp_path: Path) -> None:
+        """
+        Test that an enabled service's directories appear with their modes, and a second run changes nothing
+        """
+        source = tmp_path / 'services'
+        _write(source / 'on' / 'compose.yml', 'services: {}\n')
+
+        library  = tmp_path / 'data' / 'library'
+        database = tmp_path / 'data' / 'config' / 'db'
+        wanted   = [
+            {'service': 'on', 'path': str(library)},
+            {'service': 'on', 'path': str(database), 'mode': '0700'},
+        ]
+
+        code, output = self._run(tmp_path, source, wanted)
+        assert code == 0, output
+        assert library.stat().st_mode  & 0o777 == 0o755
+        assert database.stat().st_mode & 0o777 == 0o700
+        assert library.stat().st_uid == os.getuid()
+
+        code, output = self._run(tmp_path, source, wanted)
+        assert code == 0, output
+        assert 'changed=0' in output
+
+    def test_skips_a_disabled_service(self, tmp_path: Path) -> None:
+        """
+        Test that a service with only compose.yml.disabled gets no directories
+        """
+        source = tmp_path / 'services'
+        _write(source / 'off' / 'compose.yml.disabled', 'services: {}\n')
+
+        skipped = tmp_path / 'data' / 'skipped'
+        code, output = self._run(tmp_path, source, [{'service': 'off', 'path': str(skipped)}])
+        assert code == 0, output
+        assert not skipped.exists()
+
+    def test_task_runs_under_the_secrets_tag(self) -> None:
+        """
+        Test that --tags secrets, the documented first step of a deploy, also creates the directories
+        """
+        assert 'secrets' in _task('services', HOST_DIRS_TASK)['tags']
+        assert _task('services', HOST_DIRS_TASK)['become'] is True
+
+
+class TestHostDirectoryDefaults:
+    """
+    Guards that tie services_host_directories to the compose files that mount them
+    """
+    def test_every_storage_bind_mount_of_a_listed_service_is_created(self) -> None:
+        """
+        Test that each /storage host path a listed service mounts has an entry, so Docker never creates it as root
+        """
+        entries = _defaults('services')['services_host_directories']
+        assert entries, 'services_host_directories is empty'
+
+        for service in sorted({entry['service'] for entry in entries}):
+            compose = yaml.safe_load((SERVICES_DIR / service / 'compose.yml').read_text(encoding='utf-8'))
+            mounted = {
+                volume.split(':')[0]
+                for definition in compose['services'].values()
+                for volume in definition.get('volumes', [])
+                if volume.startswith('/storage')
+            }
+            listed = {entry['path'] for entry in entries if entry['service'] == service}
+            assert mounted == listed, f'{service}: compose mounts {sorted(mounted)}, defaults list {sorted(listed)}'

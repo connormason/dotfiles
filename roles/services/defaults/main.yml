@@ -4,3 +4,11 @@ services_target_dir: "{{ ansible_facts['user_dir'] }}/docker"
 
 # The repository's services/ directory on the machine running Ansible
 services_source_dir: "{{ playbook_dir }}/../services"
+
+# Host directories a service's bind mounts need, created before the deploy. Docker would otherwise create a missing
+# bind-mount source as root, and these containers run as the NAS user (uid 1000). Only entries whose service has a
+# compose.yml in the checkout are created; `mode` defaults to 0755. A test pins these paths to the compose files.
+services_host_directories:
+  - {service: immich, path: /storage/media/immich}
+  - {service: immich, path: /storage/media/config/immich/postgres, mode: "0700"}
+  - {service: immich, path: /storage/media/config/immich/redis}
