@@ -5,9 +5,14 @@ services_target_dir: "{{ ansible_facts['user_dir'] }}/docker"
 # The repository's services/ directory on the machine running Ansible
 services_source_dir: "{{ playbook_dir }}/../services"
 
-# Host directories that containers bind-mount and write to as the SSH user's uid (copyparty runs as 1000:1000). Created
-# before the deploy because Docker would otherwise create a missing bind-mount source as root, and the unprivileged
-# container could not write to it. Both are on the ZFS pool, which the zfs role has already mounted by now.
+# Host directories that containers bind-mount and write to as the SSH user's uid (copyparty and immich run as 1000:1000).
+# Created before the deploy because Docker would otherwise create a missing bind-mount source as root, and the
+# unprivileged container could not write to it. Entries are {service, path[, mode]}: only those whose service has a
+# compose.yml in the checkout are created, and `mode` defaults to 0755 (Postgres needs 0700 and refuses anything wider).
+# All are on the ZFS pool, which the zfs role has already mounted by now. A test pins these paths to the compose files.
 services_host_dirs:
-  - /storage/media/copyparty
-  - /storage/media/config/copyparty
+  - {service: copyparty, path: /storage/media/copyparty}
+  - {service: copyparty, path: /storage/media/config/copyparty}
+  - {service: immich, path: /storage/media/immich}
+  - {service: immich, path: /storage/media/config/immich/postgres, mode: "0700"}
+  - {service: immich, path: /storage/media/config/immich/redis}

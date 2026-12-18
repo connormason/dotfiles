@@ -167,6 +167,7 @@ Media server stack defined by `services/compose.base.yml` plus one `services/<na
 - **Media**: Plex, Jellyfin, Radarr (movies), Sonarr (TV), Transmission (torrents), Prowlarr (indexer), Flaresolverr
 - **Network**: Caddy (reverse proxy: Tailscale HTTPS routes and plain-HTTP `.local` hostnames), PiHole (DNS/ad-blocking; disabled)
 - **Dashboard**: Glance
+- **Photos**: Immich (server, machine learning, Postgres, Valkey; library in `/storage/media/immich`)
 - **Files**: FileBrowser Quantum (read-only web view of `/storage`), copyparty (uploads to `/storage/media/copyparty`)
 - **Support**: medialink (hardlinks completed downloads into the Plex/Jellyfin library trees)
 - **Home automation**: Home Assistant runs as a libvirt VM provisioned by `vms/haos/` scripts; its container definition
