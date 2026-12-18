@@ -4,3 +4,10 @@ services_target_dir: "{{ ansible_facts['user_dir'] }}/docker"
 
 # The repository's services/ directory on the machine running Ansible
 services_source_dir: "{{ playbook_dir }}/../services"
+
+# Host directories that containers bind-mount and write to as the SSH user's uid (copyparty runs as 1000:1000). Created
+# before the deploy because Docker would otherwise create a missing bind-mount source as root, and the unprivileged
+# container could not write to it. Both are on the ZFS pool, which the zfs role has already mounted by now.
+services_host_dirs:
+  - /storage/media/copyparty
+  - /storage/media/config/copyparty
