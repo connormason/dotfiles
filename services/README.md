@@ -55,6 +55,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`dozzle`](#dozzle)
   - [`filebrowser`](#filebrowser)
   - [`copyparty`](#copyparty)
+  - [`homarr`](#homarr)
   - [`netwatch`](#netwatch)
   - [`smokeping`](#smokeping)
 - [Data flow](#data-flow)
@@ -92,6 +93,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `dozzle`         | `amir20/dozzle:v11.6.3`               | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
 | `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`    | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
 | `copyparty`      | `copyparty/ac:1.20.29`                | `3923/tcp`                                      | File server with uploads (resumable, deduplicating) and browse  |
+| `homarr`         | `ghcr.io/homarr-labs/homarr:v2.16.0`  | `7575/tcp`                                      | Launchboard: tiles linking to every service, with live status   |
 | `netwatch`       | `nas-netwatch:local` (built)          | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
 | `smokeping`      | `lscr.io/linuxserver/smokeping`       | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
 
@@ -148,6 +150,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://smokeping.local`    | `smokeping:80`      |
 | `http://dozzle.local`       | `dozzle:8080`       |
 | `http://copyparty.local`    | `copyparty:3923`    |
+| `http://homarr.local`       | `homarr:7575`       |
 
 `homeassistant.local` is announced by Home Assistant OS itself and is not part of this list. `ntfy` is loopback-only,
 and `flaresolverr` and `medialink` have no web UI, so none of the three has a name.
@@ -546,6 +549,28 @@ first `run.py nas-deploy copyparty`; CI and `nas-deploy` do not create them. Lik
 single-file bind mount: after editing it, run `docker restart copyparty`. The image tag is pinned; bump it in
 `compose.yml` to upgrade.
 
+### `homarr`<a name="homarr"></a>
+
+[Homarr](https://homarr.dev), a launchboard for the stack, on `http://homarr.local` (host port `7575`). It complements
+[`glance`](#glance): Glance is a read-only status page, while Homarr holds user-arranged tiles that open each service.
+Nothing else depends on it.
+
+- **State.** Its SQLite database and uploads live in `/storage/media/config/homarr` (mounted at `/appdata`), under the
+  directory the restic job backs up. The `services` role creates the directory from `services_host_dirs`, so provision
+  (`run.py nas-provision --tags services`) before the first `run.py nas-deploy homarr`.
+- **Encryption key.** Homarr encrypts the integration credentials it stores with `SECRET_ENCRYPTION_KEY`, a 64-character
+  hex string. It is the vault variable `homarr_secret_encryption_key`, rendered by [`homarr/env.j2`](homarr/env.j2) into
+  `~/docker/homarr/.env` (see [Secrets](#secrets) for the first deploy). Generate it once with `openssl rand -hex 32`.
+  Changing it afterwards makes the stored credentials unreadable, so keep it in the vault alongside the backups.
+- **Docker integration.** `DOCKER_HOSTNAMES=docker-proxy` and `DOCKER_PORTS=2375` point Homarr at the read-only
+  [`docker-proxy`](#docker-proxy) rather than the Docker socket. Container tiles show state; start and stop are refused
+  by the proxy.
+- **First visit.** There is no pre-seeded login: the onboarding wizard at `http://homarr.local` creates the admin
+  account, so complete it right after the first deploy. Boards, tiles and integrations are then built in the UI and
+  stored in the database, not in this repository. Add one app per `local_services` entry, using the `.local` URLs.
+
+The image tag is pinned; bump it in `compose.yml` to upgrade. The image defines its own healthcheck.
+
 ### `netwatch`<a name="netwatch"></a>
 
 Temporary diagnostic for internet outages, built from [`netwatch/`](netwatch/netwatch.py). Every 5 seconds it pings the
@@ -643,7 +668,8 @@ reads it through `env_file: .env`, although no file under `services/glance/` ref
 its `compose.yml`. The path is relative to `~/docker`, because `deploy.sh` passes `--project-directory ~/docker`. The
 `services` role renders each `env.j2` to `~/docker/<svc>/.env` (mode `0600`) from inventory variables, but only for
 services that have a `compose.yml`. A disabled service therefore needs no inventory variable and gets no fresh `.env`.
-Three services have an `env.j2` today. `netwatch` and `medialink` are enabled. For `medialink`, the `services` role
+Several services have an `env.j2` (among them `copyparty`, which needs `copyparty_admin_password`, and `homarr`, which
+needs `homarr_secret_encryption_key`). `netwatch` and `medialink` are enabled. For `medialink`, the `services` role
 renders its `.env` (see the first deploy note below). `pihole` is disabled, so nothing renders `pihole/.env`; a
 `~/docker/pihole/.env` already on the NAS stays in place, since the sync neither ships nor deletes `.env` files. Because
 rsync never deletes, a service disabled after it was deployed keeps its NAS `compose.yml` (so `deploy.sh all` keeps

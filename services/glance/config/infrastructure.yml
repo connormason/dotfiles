@@ -60,6 +60,10 @@
               url: http://copyparty.local
               check-url: http://copyparty:3923/?reset=/._
               icon: di:copyparty
+            - title: Homarr
+              url: http://homarr.local
+              check-url: http://homarr:7575/api/health/live
+              icon: di:homarr
             - title: SmokePing
               url: http://smokeping.local
               check-url: http://smokeping:80/smokeping/

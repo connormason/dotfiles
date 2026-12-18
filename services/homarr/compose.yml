@@ -1,0 +1,20 @@
+---
+services:
+  homarr:
+    image: ghcr.io/homarr-labs/homarr:v2.16.0
+    container_name: homarr
+    restart: unless-stopped
+    # Holds SECRET_ENCRYPTION_KEY, rendered by the `services` Ansible role from homarr/env.j2
+    env_file: homarr/.env
+    environment:
+      # Container discovery and status go through docker-proxy instead of mounting the Docker socket: the proxy allows
+      # only read-only endpoints, so Homarr can list containers but cannot start, stop or exec into them.
+      - DOCKER_HOSTNAMES=docker-proxy
+      - DOCKER_PORTS=2375
+    volumes:
+      # Database (SQLite), uploaded icons and backgrounds. A host directory under config/ so the nightly restic backup
+      # covers it, and so the encryption key and the data it protects can be restored together
+      - /storage/media/config/homarr:/appdata
+    ports:
+      - "7575:7575"
+    # No healthcheck: the image defines one (GET /api/health/live)

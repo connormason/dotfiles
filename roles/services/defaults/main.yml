@@ -11,3 +11,5 @@ services_source_dir: "{{ playbook_dir }}/../services"
 services_host_dirs:
   - /storage/media/copyparty
   - /storage/media/config/copyparty
+  # Homarr runs as root, so it could create this itself, but a root-owned directory would be unlike its siblings
+  - /storage/media/config/homarr

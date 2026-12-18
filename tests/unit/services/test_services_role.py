@@ -421,19 +421,20 @@ class TestServicesRole:
         assert task['ansible.builtin.file']['owner'] == "{{ ansible_facts['user_id'] }}"
         assert 'secrets' not in task.get('tags', [])
 
-    def test_copyparty_bind_mounts_are_all_provisioned_host_dirs(self) -> None:
+    def test_writable_bind_mounts_are_all_provisioned_host_dirs(self) -> None:
         """
-        Test that every writable host path in copyparty's compose file is listed in services_host_dirs
+        Test that the writable host paths of copyparty and Homarr are exactly the services_host_dirs
 
-        Guards adding a bind mount to the compose file without telling Ansible, which Docker would then create as root
+        Guards adding a bind mount to a compose file without telling Ansible, which Docker would then create as root
         """
-        compose = yaml.safe_load((SERVICES_DIR / 'copyparty' / 'compose.yml').read_text(encoding='utf-8'))
-        volumes = compose['services']['copyparty']['volumes']
-        writable = {
-            volume.split(':')[0]
-            for volume in volumes
-            if volume.startswith('/') and not volume.endswith(':ro')
-        }
+        writable: set[str] = set()
+        for service in ('copyparty', 'homarr'):
+            compose = yaml.safe_load((SERVICES_DIR / service / 'compose.yml').read_text(encoding='utf-8'))
+            writable |= {
+                volume.split(':')[0]
+                for volume in compose['services'][service]['volumes']
+                if volume.startswith('/') and not volume.endswith(':ro')
+            }
         assert writable == set(_defaults('services')['services_host_dirs'])
 
     @needs_ansible
@@ -657,6 +658,7 @@ class TestSecretsRender:
             SERVICES_DIR,
             'pihole_web_password=hunter2-test-value',
             'copyparty_admin_password=copyparty-test-value',
+            'homarr_secret_encryption_key=' + '0' * 64,
             json.dumps({'dozzle_users': [DOZZLE_USER]}),  # enabled Dozzle requires its users
         )
         assert code == 0, output
