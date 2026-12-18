@@ -60,6 +60,10 @@
               url: http://copyparty.local
               check-url: http://copyparty:3923/?reset=/._
               icon: di:copyparty
+            - title: Immich
+              url: http://immich.local
+              check-url: http://immich:2283/api/server/ping
+              icon: di:immich
             - title: SmokePing
               url: http://smokeping.local
               check-url: http://smokeping:80/smokeping/

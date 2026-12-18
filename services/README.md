@@ -55,6 +55,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`dozzle`](#dozzle)
   - [`filebrowser`](#filebrowser)
   - [`copyparty`](#copyparty)
+  - [`immich`](#immich)
   - [`netwatch`](#netwatch)
   - [`smokeping`](#smokeping)
 - [Data flow](#data-flow)
@@ -73,27 +74,31 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
 All host ports below are bound on the NAS itself. Services without a host port are reachable only from inside the
 `nas-network` bridge.
 
-| Container        | Image                                 | Host Port(s)                                    | Purpose                                                         |
-| ---------------- | ------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
-| `caddy`          | `caddy:2-alpine`                      | `80`, `443`, `32443`, `8920`, `8443` (all tcp)  | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
-| `glance`         | `glanceapp/glance`                    | `8080/tcp`                                      | Dashboard / homepage                                            |
-| `home-assistant` | `homeassistant/home-assistant`        | host networking (`8123/tcp`, not declared here) | Home automation hub (**disabled**)                              |
-| `pihole`         | `pihole/pihole:latest`                | `53/tcp`, `53/udp`, `67/udp`, `8053/tcp` → 80   | DNS, ad-blocking, DHCP (**disabled**)                           |
-| `plex`           | `linuxserver/plex`                    | `32400/tcp`                                     | Media streaming server                                          |
-| `jellyfin`       | `linuxserver/jellyfin`                | `8096/tcp`, `7359/udp`                          | Media streaming server (Plex alternative)                       |
-| `prowlarr`       | `linuxserver/prowlarr`                | `9696/tcp`                                      | Indexer aggregator for Sonarr/Radarr                            |
-| `radarr`         | `linuxserver/radarr`                  | `7878/tcp`                                      | Movie library management                                        |
-| `sonarr`         | `linuxserver/sonarr`                  | `8989/tcp`                                      | TV library management                                           |
-| `transmission`   | `linuxserver/transmission`            | `9091/tcp`                                      | BitTorrent client (web UI)                                      |
-| `flaresolverr`   | `ghcr.io/flaresolverr/flaresolverr`   | internal only (`8191/tcp`, not declared here)   | Cloudflare challenge solver for Prowlarr                        |
-| `medialink`      | `nas-medialink:local` (built)         | none                                            | Hardlinks completed downloads into the media libraries          |
-| `ntfy`           | `binwiederhier/ntfy:v2.11.0`          | `127.0.0.1:2586` → 80 (loopback only)           | Push-notification channel for host alerts                       |
-| `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0` | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
-| `dozzle`         | `amir20/dozzle:v11.6.3`               | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
-| `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`    | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
-| `copyparty`      | `copyparty/ac:1.20.29`                | `3923/tcp`                                      | File server with uploads (resumable, deduplicating) and browse  |
-| `netwatch`       | `nas-netwatch:local` (built)          | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
-| `smokeping`      | `lscr.io/linuxserver/smokeping`       | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
+| Container        | Image                                                            | Host Port(s)                                    | Purpose                                                         |
+| ---------------- | ---------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| `caddy`          | `caddy:2-alpine`                                                 | `80`, `443`, `32443`, `8920`, `8443` (all tcp)  | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
+| `glance`         | `glanceapp/glance`                                               | `8080/tcp`                                      | Dashboard / homepage                                            |
+| `home-assistant` | `homeassistant/home-assistant`                                   | host networking (`8123/tcp`, not declared here) | Home automation hub (**disabled**)                              |
+| `pihole`         | `pihole/pihole:latest`                                           | `53/tcp`, `53/udp`, `67/udp`, `8053/tcp` → 80   | DNS, ad-blocking, DHCP (**disabled**)                           |
+| `plex`           | `linuxserver/plex`                                               | `32400/tcp`                                     | Media streaming server                                          |
+| `jellyfin`       | `linuxserver/jellyfin`                                           | `8096/tcp`, `7359/udp`                          | Media streaming server (Plex alternative)                       |
+| `prowlarr`       | `linuxserver/prowlarr`                                           | `9696/tcp`                                      | Indexer aggregator for Sonarr/Radarr                            |
+| `radarr`         | `linuxserver/radarr`                                             | `7878/tcp`                                      | Movie library management                                        |
+| `sonarr`         | `linuxserver/sonarr`                                             | `8989/tcp`                                      | TV library management                                           |
+| `transmission`   | `linuxserver/transmission`                                       | `9091/tcp`                                      | BitTorrent client (web UI)                                      |
+| `flaresolverr`   | `ghcr.io/flaresolverr/flaresolverr`                              | internal only (`8191/tcp`, not declared here)   | Cloudflare challenge solver for Prowlarr                        |
+| `medialink`      | `nas-medialink:local` (built)                                    | none                                            | Hardlinks completed downloads into the media libraries          |
+| `ntfy`           | `binwiederhier/ntfy:v2.11.0`                                     | `127.0.0.1:2586` → 80 (loopback only)           | Push-notification channel for host alerts                       |
+| `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0`                            | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
+| `dozzle`         | `amir20/dozzle:v11.6.3`                                          | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
+| `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`                               | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
+| `copyparty`      | `copyparty/ac:1.20.29`                                           | `3923/tcp`                                      | File server with uploads (resumable, deduplicating) and browse  |
+| `immich`         | `ghcr.io/immich-app/immich-server:v3.4.3`                        | `2283/tcp`                                      | Photo and video library: web UI, mobile backup, API             |
+| `immich-ml`      | `ghcr.io/immich-app/immich-machine-learning:v3.4.3`              | none                                            | Immich's face, object and search-embedding inference            |
+| `immich-redis`   | `docker.io/valkey/valkey:9`                                      | none                                            | Immich's job queue and cache                                    |
+| `immich-db`      | `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` | none                                            | Immich's Postgres with the vector-search extensions             |
+| `netwatch`       | `nas-netwatch:local` (built)                                     | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
+| `smokeping`      | `lscr.io/linuxserver/smokeping`                                  | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
 
 The compose files declare neither the Home Assistant port `8123` nor the Flaresolverr port `8191`; both are upstream
 defaults that nothing in this repository verifies.
@@ -148,6 +153,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://smokeping.local`    | `smokeping:80`      |
 | `http://dozzle.local`       | `dozzle:8080`       |
 | `http://copyparty.local`    | `copyparty:3923`    |
+| `http://immich.local`       | `immich:2283`       |
 
 `homeassistant.local` is announced by Home Assistant OS itself and is not part of this list. `ntfy` is loopback-only,
 and `flaresolverr` and `medialink` have no web UI, so none of the three has a name.
@@ -538,6 +544,42 @@ or Docker creates them as root and the app cannot write: `/storage/media/copypar
 Caddyfile, `copyparty.conf` is a single-file bind mount: after editing it, run `docker restart copyparty`. The image tag
 is pinned; bump it in `compose.yml` to upgrade.
 
+### `immich`<a name="immich"></a>
+
+[Immich](https://github.com/immich-app/immich), a self-hosted photo and video library with mobile auto-backup, on
+`http://immich.local` (host port `2283`). One application, four containers in [`immich/compose.yml`](immich/compose.yml)
+(all versions pinned; bump the tags there to upgrade, and read the release notes first, since Immich ships breaking
+changes between major versions):
+
+| Container      | Role                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `immich`       | Server and web UI. Its key and container name equal the directory, as `deploy.sh immich` requires      |
+| `immich-ml`    | Machine learning (CPU inference); models download on first use into the named volume `immich-ml-cache` |
+| `immich-redis` | Valkey, for the job queue                                                                              |
+| `immich-db`    | Postgres with VectorChord; no host port, so only the server reaches it                                 |
+
+The server, Redis and Postgres run as uid 1000 (upstream's rootless layout), so the host directories must exist and be
+owned by that user before the first start, or Docker creates them as root:
+
+```bash
+mkdir -p /storage/media/immich /storage/media/config/immich/postgres /storage/media/config/immich/redis
+```
+
+| Host path                        | Holds                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------- |
+| `/storage/media/immich`          | The library: originals, thumbnails, encoded video, and Immich's nightly DB dumps |
+| `/storage/media/config/immich/*` | Postgres data and Redis state; local ZFS, as Postgres requires                   |
+
+The database password is the vault variable `immich_db_password` (letters and digits only, as Immich requires), rendered
+by [`immich/env.j2`](immich/env.j2) into `~/docker/immich/.env` (see [Secrets](#secrets) for the first deploy). The
+first visitor to `http://immich.local` creates the admin account, so register it right after the first start.
+
+**Backups.** The nightly restic job covers `/storage/media/config`, so it carries the Postgres files but **not the photo
+library** in `/storage/media/immich`, which holds the only copy of the originals. Add that path to `backup_paths` in
+[`roles/backup/defaults/main.yml`](../roles/backup/defaults/main.yml) (it is on ZFS under `storage`) once the size and
+B2 cost are acceptable. Immich writes its own database dumps to `/storage/media/immich/backups`, so a library backup
+includes a restorable database.
+
 ### `netwatch`<a name="netwatch"></a>
 
 Temporary diagnostic for internet outages, built from [`netwatch/`](netwatch/netwatch.py). Every 5 seconds it pings the
@@ -594,8 +636,10 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 │   ├── prowlarr/
 │   ├── ntfy/
 │   ├── smokeping/
-│   └── copyparty/
+│   ├── copyparty/
+│   └── immich/             # postgres/ and redis/
 ├── copyparty/              # copyparty's writable share (/inbox)
+├── immich/                 # Immich's library (originals, thumbnails, DB dumps)
 ├── downloads/
 │   └── complete/           # Transmission's download directory; medialink links from here
 │       ├── tv/
