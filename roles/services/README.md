@@ -25,11 +25,11 @@ All of `tasks/main.yml`, in order.
 
 ## Variables
 
-| Variable              | Default                          | Purpose                                                                  |
-| --------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| `services_target_dir` | `~/docker` (the SSH user's home) | Must match `docker_dir` in the `docker` role                             |
-| `services_source_dir` | `{{ playbook_dir }}/../services` | The checkout's `services/` on the machine running Ansible                |
-| `services_host_dirs`  | copyparty's and Immich's dirs    | `{service, path[, mode]}` bind-mount sources to create before the deploy |
+| Variable              | Default                                 | Purpose                                                                  |
+| --------------------- | --------------------------------------- | ------------------------------------------------------------------------ |
+| `services_target_dir` | `~/docker` (the SSH user's home)        | Must match `docker_dir` in the `docker` role                             |
+| `services_source_dir` | `{{ playbook_dir }}/../services`        | The checkout's `services/` on the machine running Ansible                |
+| `services_host_dirs`  | copyparty's, Homarr's and Immich's dirs | `{service, path[, mode]}` bind-mount sources to create before the deploy |
 
 ## Per-service secrets
 
