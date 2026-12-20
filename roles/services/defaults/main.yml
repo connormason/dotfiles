@@ -16,3 +16,4 @@ services_host_dirs:
   - {service: immich, path: /storage/media/immich}
   - {service: immich, path: /storage/media/config/immich/postgres, mode: "0700"}
   - {service: immich, path: /storage/media/config/immich/redis}
+  - {service: homarr, path: /storage/media/config/homarr}
