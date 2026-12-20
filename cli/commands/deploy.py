@@ -345,42 +345,6 @@ class NasOutdatedCommand(Command):
             sys.exit(ExitCode.COMMAND_FAILED)
 
 
-def _image_label(status: ImageStatus) -> str:
-    """
-    Name an image for the report: its reference without the digest
-
-    :param status: the image's findings
-    :return: ``repo:tag`` as written in the compose file
-    """
-    return status.use.ref.raw.partition('@')[0]
-
-
-def _image_verdict(status: ImageStatus) -> tuple[str, str, StyleColor | None]:
-    """
-    Turn an image's findings into a status line
-
-    :param status: the image's findings
-    :return: emoji, detail text, and the text color
-    """
-    ref = status.use.ref
-    if status.error:
-        return '❌', status.error, 'bright_red'
-
-    notes: list[str] = []
-    if status.newest:
-        notes.append(f'newer release {status.newest}' + (' (major)' if status.major_jump else ''))
-    if status.rebuilt:
-        notes.append('tag was rebuilt since it was pinned (digest differs)')
-    if notes:
-        return '🟡', '; '.join(notes), 'bright_yellow'
-
-    if ref.floating:
-        return '🟡', 'floating tag: pin a version', 'bright_yellow'
-    if not ref.pinned:
-        return '✅', 'latest in its release line (no digest pin yet)', None
-    return '✅', 'current', 'bright_green'
-
-
 class HaPullCommand(Command):
     """
     Pull the tracked Home Assistant YAML from the HAOS VM into services/homeassistant/config/
@@ -576,3 +540,44 @@ class HaPushCommand(Command):
                     write_ha_secrets(old_secrets)
         except HASyncError as e:
             raise HASyncError(f'Rollback failed, so the VM may hold a partial push: {e}') from e
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _image_label(status: ImageStatus) -> str:
+    """
+    Name an image for the report: its reference without the digest
+
+    :param status: the image's findings
+    :return: ``repo:tag`` as written in the compose file
+    """
+    return status.use.ref.raw.partition('@')[0]
+
+
+def _image_verdict(status: ImageStatus) -> tuple[str, str, StyleColor | None]:
+    """
+    Turn an image's findings into a status line
+
+    :param status: the image's findings
+    :return: emoji, detail text, and the text color
+    """
+    ref = status.use.ref
+    if status.error:
+        return '❌', status.error, 'bright_red'
+
+    notes: list[str] = []
+    if status.newest:
+        notes.append(f'newer release {status.newest}' + (' (major)' if status.major_jump else ''))
+    if status.rebuilt:
+        notes.append('tag was rebuilt since it was pinned (digest differs)')
+    if notes:
+        return '🟡', '; '.join(notes), 'bright_yellow'
+
+    if ref.floating:
+        return '🟡', 'floating tag: pin a version', 'bright_yellow'
+    if not ref.pinned:
+        return '✅', 'latest in its release line (no digest pin yet)', None
+    return '✅', 'current', 'bright_green'

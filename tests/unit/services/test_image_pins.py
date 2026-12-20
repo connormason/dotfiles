@@ -66,9 +66,11 @@ class TestRenovateConfig:
             ref = use.ref
             if not ref.repository.startswith('linuxserver/'):
                 continue
+
             names = {f'{ref.repository}', f'lscr.io/{ref.repository}'}
             rule  = next((r for r in rules if names & set(r['matchPackageNames'])), None)
             assert rule is not None, f'{ref.repository} has no regex versioning rule'
+
             # Renovate's JavaScript named groups (?<name>...) are (?P<name>...) in Python
             pattern = re.sub(r'\(\?<(\w+)>', r'(?P<\1>', rule['versioning'].removeprefix('regex:'))
             assert re.fullmatch(pattern, ref.tag or ''), f'{ref.tag} does not match {pattern}'

@@ -21,12 +21,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _status(service: str, raw: str, **findings: object) -> ImageStatus:
-    """
-    Build the findings for one image
-    """
-    use = ImageUse(service=service, source='compose.yml', ref=parse_image(raw))
-    return ImageStatus(use=use, **findings)  # type: ignore[arg-type]
+# ==================================================================================================
+# Fixtures
+# ==================================================================================================
 
 
 @pytest.fixture
@@ -43,6 +40,19 @@ def fake_report(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[ImageStatus]]
     return install
 
 
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _status(service: str, raw: str, **findings: object) -> ImageStatus:
+    """
+    Build the findings for one image
+    """
+    use = ImageUse(service=service, source='compose.yml', ref=parse_image(raw))
+    return ImageStatus(use=use, **findings)  # type: ignore[arg-type]
+
+
 def _run(capsys: pytest.CaptureFixture[str], **kwargs: object) -> tuple[int, str]:
     """
     Run nas-outdated and return its exit status and unstyled output
@@ -53,7 +63,13 @@ def _run(capsys: pytest.CaptureFixture[str], **kwargs: object) -> tuple[int, str
         get_commands()['nas-outdated'](namespace)
     except SystemExit as e:
         code = int(e.code or 0)
+
     return code, unstyle(capsys.readouterr().out)
+
+
+# ==================================================================================================
+# Unit tests
+# ==================================================================================================
 
 
 class TestNasOutdated:
@@ -75,9 +91,9 @@ class TestNasOutdated:
         parser = argparse.ArgumentParser()
         get_commands()['nas-outdated'].add_arguments(parser)
 
-        assert parser.parse_args([]).service                     is None
-        assert parser.parse_args(['plex']).service               == 'plex'
-        assert parser.parse_args(['--exit-code']).exit_code      is True
+        assert parser.parse_args([]).service                is None
+        assert parser.parse_args(['plex']).service          == 'plex'
+        assert parser.parse_args(['--exit-code']).exit_code is True
 
     def test_reports_every_verdict_and_exits_zero(
         self,
@@ -98,15 +114,15 @@ class TestNasOutdated:
         code, out = _run(capsys)
 
         assert code == 0
-        assert '✅ alpha'   in out
-        assert 'current'    in out
-        assert 'no digest pin yet' in out
-        assert 'newer release v3.5.0'            in out
-        assert 'newer release v4.0.0 (major)'    in out
-        assert 'tag was rebuilt since it was pinned' in out
-        assert 'floating tag: pin a version'     in out
+        assert '✅ alpha'                                                in out
+        assert 'current'                                                 in out
+        assert 'no digest pin yet'                                       in out
+        assert 'newer release v3.5.0'                                    in out
+        assert 'newer release v4.0.0 (major)'                            in out
+        assert 'tag was rebuilt since it was pinned'                     in out
+        assert 'floating tag: pin a version'                             in out
         assert '6 images: 3 with updates or rebuilds, 0 lookup failures' in out
-        assert '@sha256' not in out
+        assert '@sha256'                                             not in out
 
     def test_exit_code_flag_fails_when_updates_exist(
         self,
@@ -138,8 +154,8 @@ class TestNasOutdated:
         code, out = _run(capsys)
 
         assert code == 1
-        assert '❌ bravo' in out
-        assert 'ghcr.io: HTTP 500' in out
+        assert '❌ bravo'                                                in out
+        assert 'ghcr.io: HTTP 500'                                       in out
         assert '2 images: 0 with updates or rebuilds, 1 lookup failures' in out
 
     def test_service_argument_filters_the_report(
@@ -154,7 +170,7 @@ class TestNasOutdated:
         code, out = _run(capsys, service='bravo')
 
         assert code == 0
-        assert 'bravo' in out
+        assert 'bravo'     in out
         assert 'alpha' not in out
         assert '1 images:' in out
 
@@ -173,7 +189,7 @@ class TestNasOutdated:
         code, out = _run(capsys)
 
         assert code == 2
-        assert 'PyYAML is required' in out
+        assert 'PyYAML is required'                          in out
         assert 'uv-public.sh run python run.py nas-outdated' in out
 
     def test_unknown_service_is_a_setup_error(

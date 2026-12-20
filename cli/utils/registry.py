@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from typing import ClassVar
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -65,12 +66,14 @@ class RegistryError(Exception):
     """
     A registry could not be queried (network failure, auth refusal, or an unexpected reply)
     """
+    pass
 
 
 class TagListTruncated(RegistryError):
     """
     A repository holds more tags than one listing reads (see :attr:`RegistryClient.MAX_PAGES`)
     """
+    pass
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ def parse_image(raw: str) -> ImageRef:
     :return: the parsed reference
     """
     name, _, digest = raw.partition('@')
-    first, _, rest = name.partition('/')
+    first, _, rest  = name.partition('/')
     if rest and (('.' in first) or (':' in first) or (first == 'localhost')):
         registry, path = first, rest
     else:
@@ -128,6 +131,7 @@ def parse_image(raw: str) -> ImageRef:
     registry = REGISTRY_ALIASES.get(registry, registry)
     if (registry == DOCKER_HUB_REGISTRY) and ('/' not in path):
         path = f'library/{path}'
+
     return ImageRef(raw=raw, registry=registry, repository=path, tag=tag, digest=digest or None)
 
 
@@ -166,10 +170,11 @@ def newest_tag(current: str, tags: list[str]) -> str | None:
     :param tags: every tag the registry lists
     :return: the newest same-shaped tag when it is higher than the current one, otherwise None
     """
-    shape  = tag_shape(current)
-    peers  = [tag for tag in tags if tag_shape(tag) == shape]
+    shape = tag_shape(current)
+    peers = [tag for tag in tags if tag_shape(tag) == shape]
     if not peers:
         return None
+
     best = max(peers, key=tag_key)
     return best if tag_key(best) > tag_key(current) else None
 
@@ -185,8 +190,8 @@ class RegistryClient:
 
     Follows the standard bearer-token challenge, which Docker Hub, ghcr.io and most registries use for public pulls.
     """
-    MAX_PAGES: int = 25
-    PAGE_SIZE: int = 1000
+    MAX_PAGES: ClassVar[int] = 25
+    PAGE_SIZE: ClassVar[int] = 1000
 
     def __init__(self, timeout: float = 20.0) -> None:
         self.timeout = timeout
@@ -207,14 +212,17 @@ class RegistryClient:
         url = f'https://{ref.registry}/v2/{ref.repository}/tags/list?n={self.PAGE_SIZE}'
         if after:
             url += f'&last={urllib.parse.quote(after)}'
+
         tags: list[str] = []
         for _ in range(self.MAX_PAGES):
             headers, body = self._get(ref, url)
             tags.extend(json.loads(body).get('tags') or [])
+
             match = re.search(r'<([^>]+)>\s*;\s*rel="next"', headers.get('link', ''))
             if not match:
                 return tags
             url = urllib.parse.urljoin(url, match.group(1))
+
         raise TagListTruncated(f'{ref.registry}: {ref.repository} has more than {len(tags)} tags')
 
     def digest(self, ref: ImageRef, tag: str) -> str:
@@ -227,7 +235,7 @@ class RegistryClient:
         :return: the ``sha256:...`` digest of the tag's manifest (the index digest for multi-arch images)
         """
         headers, _ = self._get(ref, f'https://{ref.registry}/v2/{ref.repository}/manifests/{tag}', method='HEAD')
-        digest = headers.get('docker-content-digest')
+        digest     = headers.get('docker-content-digest')
         if not digest:
             raise RegistryError(f'{ref.registry} sent no digest for {ref.repository}:{tag}')
         return digest
@@ -247,6 +255,7 @@ class RegistryClient:
             headers = {'Accept': MANIFEST_ACCEPT}
             if key in self._tokens:
                 headers['Authorization'] = f'Bearer {self._tokens[key]}'
+
             try:
                 return self._request(url, headers, method)
             except urllib.error.HTTPError as e:
@@ -256,6 +265,7 @@ class RegistryClient:
                 self._tokens[key] = self._fetch_token(challenge, ref)
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
                 raise RegistryError(f'{ref.registry}: {e}') from e
+
         raise RegistryError(f'{ref.registry}: authentication failed for {ref.repository}')
 
     def _fetch_token(self, challenge: str, ref: ImageRef) -> str:
@@ -271,12 +281,14 @@ class RegistryClient:
         realm  = params.pop('realm', '')
         if not realm.startswith('https://'):
             raise RegistryError(f'{ref.registry}: unusable auth challenge')
+
         params.setdefault('scope', f'repository:{ref.repository}:pull')
         try:
             _, body = self._request(f'{realm}?{urllib.parse.urlencode(params)}', {}, 'GET')
             payload = json.loads(body)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             raise RegistryError(f'{ref.registry}: token request failed: {e}') from e
+
         token = payload.get('token') or payload.get('access_token')
         if not token:
             raise RegistryError(f'{ref.registry}: token response held no token')
@@ -293,7 +305,8 @@ class RegistryClient:
         """
         if not url.startswith('https://'):
             raise urllib.error.URLError(f'refusing non-https URL: {url}')
-        request = urllib.request.Request(url, headers=headers, method=method)  # noqa: S310  (scheme checked above)
+
+        request = urllib.request.Request(url, headers=headers, method=method)    # noqa: S310  (scheme checked above)
         with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310
             # Registries differ in header casing (HTTP/2 lowercases), so every key is lowercased here
             return {key.lower(): value for key, value in response.headers.items()}, response.read()
@@ -325,17 +338,20 @@ def _dockerfile_bases(dockerfile: Path) -> list[str]:
     :param dockerfile: path to the Dockerfile
     :return: image references from its FROM lines, minus ``scratch`` and earlier build stages
     """
-    stages: set[str] = set()
+    stages: set[str]  = set()
     bases:  list[str] = []
+
     for line in dockerfile.read_text(encoding='utf-8').splitlines():
         match = DOCKERFILE_FROM.match(line)
         if not match:
             continue
+
         image = match.group('image')
         if (image.lower() != 'scratch') and (image not in stages) and ('$' not in image):
             bases.append(image)
         if match.group('alias'):
             stages.add(match.group('alias'))
+
     return bases
 
 
@@ -351,6 +367,7 @@ def _build_dockerfile(services_dir: Path, build: str | dict[str, str]) -> Path |
         context, name = build.get('context', '.'), build.get('dockerfile', 'Dockerfile')
     else:
         context, name = build, 'Dockerfile'
+
     dockerfile = services_dir / context / name
     return dockerfile if dockerfile.is_file() else None
 
@@ -374,10 +391,10 @@ def collect_images(services_dir: Path) -> list[ImageUse]:
     for compose in sorted(services_dir.glob('*/compose.yml')):
         service  = compose.parent.name
         document = yaml.safe_load(compose.read_text(encoding='utf-8')) or {}
+
         seen: set[str] = set()
         for spec in (document.get('services') or {}).values():
-            build = spec.get('build')
-            if build:
+            if build := spec.get('build'):
                 dockerfile = _build_dockerfile(services_dir, build)
                 candidates = [(base, 'Dockerfile') for base in _dockerfile_bases(dockerfile)] if dockerfile else []
             elif isinstance(spec.get('image'), str):
@@ -390,6 +407,7 @@ def collect_images(services_dir: Path) -> list[ImageUse]:
                     continue
                 seen.add(raw)
                 uses.append(ImageUse(service=service, source=source, ref=parse_image(raw)))
+
     return uses
 
 
@@ -410,7 +428,7 @@ class ImageStatus:
     """
     use:     ImageUse
     newest:  str | None = None
-    rebuilt: bool = False
+    rebuilt: bool       = False
     error:   str | None = None
 
     @property
@@ -442,7 +460,9 @@ def assess_image(use: ImageUse, client: RegistryClient) -> ImageStatus:
             except TagListTruncated:
                 tags = client.list_tags(ref, after=ref.tag)
             newest = newest_tag(ref.tag, tags)
+
         rebuilt = bool(ref.digest) and (client.digest(ref, ref.tag or 'latest') != ref.digest)
     except RegistryError as e:
         return ImageStatus(use=use, error=str(e))
-    return ImageStatus(use=use, newest=newest, rebuilt=rebuilt)
+    else:
+        return ImageStatus(use=use, newest=newest, rebuilt=rebuilt)

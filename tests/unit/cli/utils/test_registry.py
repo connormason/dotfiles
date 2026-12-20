@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     Handler = Callable[[str, dict[str, str], str], tuple[dict[str, str], bytes]]
 
+
 # ==================================================================================================
 # Helpers
 # ==================================================================================================
@@ -43,6 +44,18 @@ def _http_error(url: str, code: int, **headers: str) -> urllib.error.HTTPError:
     for key, value in headers.items():
         message[key.replace('_', '-')] = value
     return urllib.error.HTTPError(url, code, 'fake', message, None)
+
+
+def _use(raw: str) -> ImageUse:
+    """
+    Wrap an image reference as the use of a service
+    """
+    return ImageUse(service='svc', source='compose.yml', ref=parse_image(raw))
+
+
+# ==================================================================================================
+# Mock classes
+# ==================================================================================================
 
 
 class ScriptedClient(RegistryClient):
@@ -76,6 +89,7 @@ class FakeRegistry:
         self.tags           = tags or []
         self.current_digest = digest
         self.truncate_first = truncate_first
+
         self.list_calls: list[str] = []
 
     def list_tags(self, ref: ImageRef, *, after: str = '') -> list[str]:
@@ -94,15 +108,8 @@ class FakeRegistry:
         return self.current_digest
 
 
-def _use(raw: str) -> ImageUse:
-    """
-    Wrap an image reference as the use of a service
-    """
-    return ImageUse(service='svc', source='compose.yml', ref=parse_image(raw))
-
-
 # ==================================================================================================
-# Image references
+# Unit tests
 # ==================================================================================================
 
 
@@ -142,11 +149,11 @@ class TestParseImage:
     @pytest.mark.parametrize(
         ('raw', 'floating', 'pinned'),
         [
-            ('linuxserver/plex',               True,  False),
-            ('foo/bar:latest',                 True,  False),
-            ('ghcr.io/o/r:stable',             True,  False),
-            ('foo/bar:1.2.3',                  False, False),
-            ('foo/bar:1.2.3@sha256:abc',       False, True),
+            ('linuxserver/plex',         True,  False),
+            ('foo/bar:latest',           True,  False),
+            ('ghcr.io/o/r:stable',       True,  False),
+            ('foo/bar:1.2.3',            False, False),
+            ('foo/bar:1.2.3@sha256:abc', False, True),
         ],
     )
     def test_floating_and_pinned(self, raw: str, floating: bool, pinned: bool) -> None:
@@ -156,11 +163,6 @@ class TestParseImage:
         ref = parse_image(raw)
         assert ref.floating is floating
         assert ref.pinned   is pinned
-
-
-# ==================================================================================================
-# Tag comparison
-# ==================================================================================================
 
 
 class TestNewestTag:
@@ -188,7 +190,7 @@ class TestNewestTag:
             ('v3.4.3',  ['v3.4.2', 'v3.4.3', 'v3.5.0', 'v4.0.0', 'v4.0.0-rc.1', 'latest'], 'v4.0.0'),
             ('v3.4.3',  ['v3.4.2', 'v3.4.3'],                                              None),
             ('v3.9.0',  ['v3.10.0', 'v3.9.0'],                                             'v3.10.0'),
-            ('4.0.20.3014-ls2', ['4.0.20.3014-ls329', '4.0.21.3030-ls330', 'latest'],     '4.0.21.3030-ls330'),
+            ('4.0.20.3014-ls2', ['4.0.20.3014-ls329', '4.0.21.3030-ls330', 'latest'],      '4.0.21.3030-ls330'),
             (
                 '1.43.5.11079-b3b13e506-ls330',
                 ['1.43.6.11212-fa660d0cd-ls338', '1.43.5.11079-b3b13e506-ls330'],
@@ -203,11 +205,6 @@ class TestNewestTag:
         Test that numeric ordering (not lexical) decides, and that other tag shapes are never suggested
         """
         assert newest_tag(current, tags) == expected
-
-
-# ==================================================================================================
-# Registry client
-# ==================================================================================================
 
 
 class TestRegistryClient:
@@ -229,9 +226,9 @@ class TestRegistryClient:
 
         client = ScriptedClient(handler)
         ref    = parse_image('reg.example/team/app:v1')
+        assert client.list_tags(ref) == ['v1']
+        assert client.list_tags(ref) == ['v1']
 
-        assert client.list_tags(ref) == ['v1']
-        assert client.list_tags(ref) == ['v1']
         token_calls = [url for url, _h, _m in client.requests if url.startswith('https://auth.example/token')]
         assert len(token_calls) == 1
         assert 'scope=repository%3Ateam%2Fapp%3Apull' in token_calls[0]
@@ -262,7 +259,7 @@ class TestRegistryClient:
         Test that exhausting MAX_PAGES is an error, never a silently short list
         """
         client = ScriptedClient(lambda *_: ({'link': '</v2/o/r/tags/list?last=x>; rel="next"'}, b'{"tags": ["t"]}'))
-        client.MAX_PAGES = 3
+        client.MAX_PAGES = 3        # type: ignore[misc]
 
         with pytest.raises(TagListTruncated):
             client.list_tags(parse_image('reg.example/o/r:v1'))
@@ -336,11 +333,6 @@ class TestRegistryClient:
             RegistryClient()._request('http://reg.example/v2/', {}, 'GET')
 
 
-# ==================================================================================================
-# Assessment
-# ==================================================================================================
-
-
 class TestAssessImage:
     """
     Tests for assess_image
@@ -351,16 +343,15 @@ class TestAssessImage:
         """
         status = assess_image(_use('o/r:v3.4.3@sha256:aaa'), FakeRegistry(['v3.4.3', 'v4.0.0']))  # type: ignore[arg-type]
 
-        assert status.newest      == 'v4.0.0'
-        assert status.major_jump  is True
-        assert status.rebuilt     is False
+        assert status.newest     == 'v4.0.0'
+        assert status.major_jump is True
+        assert status.rebuilt    is False
 
     def test_minor_bumps_are_not_major_jumps(self) -> None:
         """
         Test that a newer minor release is reported without the major flag
         """
         status = assess_image(_use('o/r:v3.4.3'), FakeRegistry(['v3.5.0']))  # type: ignore[arg-type]
-
         assert (status.newest, status.major_jump) == ('v3.5.0', False)
 
     def test_reports_a_rebuilt_tag(self) -> None:
@@ -368,7 +359,6 @@ class TestAssessImage:
         Test that a pinned digest differing from what the tag serves now is a rebuild
         """
         status = assess_image(_use('o/r:9@sha256:old'), FakeRegistry(['9'], digest='sha256:new'))  # type: ignore[arg-type]
-
         assert status.rebuilt is True
 
     def test_matching_digest_is_not_a_rebuild(self) -> None:
@@ -376,7 +366,6 @@ class TestAssessImage:
         Test that an unchanged tag reports nothing
         """
         status = assess_image(_use('o/r:v1@sha256:aaa'), FakeRegistry(['v1']))  # type: ignore[arg-type]
-
         assert (status.newest, status.rebuilt, status.error) == (None, False, None)
 
     def test_unpinned_reference_is_never_a_rebuild(self) -> None:
@@ -384,7 +373,6 @@ class TestAssessImage:
         Test that without a digest there is nothing to compare, so no rebuild is claimed
         """
         status = assess_image(_use('o/r:v1'), FakeRegistry(['v1'], digest='sha256:zzz'))  # type: ignore[arg-type]
-
         assert status.rebuilt is False
 
     def test_floating_tag_skips_the_version_comparison(self) -> None:
@@ -394,7 +382,7 @@ class TestAssessImage:
         registry = FakeRegistry(['v9.9.9'])
         status   = assess_image(_use('o/r:stable'), registry)  # type: ignore[arg-type]
 
-        assert status.newest      is None
+        assert status.newest       is None
         assert registry.list_calls == []
 
     def test_a_truncated_listing_falls_back_to_the_cursor_at_the_current_tag(self) -> None:
@@ -416,13 +404,7 @@ class TestAssessImage:
                 raise RegistryError('boom')
 
         status = assess_image(_use('o/r:v1'), Broken())  # type: ignore[arg-type]
-
         assert status.error == 'boom'
-
-
-# ==================================================================================================
-# Inventory
-# ==================================================================================================
 
 
 class TestCollectImages:
@@ -455,7 +437,6 @@ class TestCollectImages:
         )
 
         found = [(use.service, use.source, use.ref.raw) for use in collect_images(tmp_path)]
-
         assert found == [
             ('tool', 'Dockerfile',  'golang:1.22'),
             ('tool', 'Dockerfile',  'python:3.12-slim'),
@@ -471,7 +452,6 @@ class TestCollectImages:
             tmp_path / 'dyn' / 'compose.yml',
             'services:\n  dyn:\n    image: ${DYN_IMAGE}:1\n  other:\n    container_name: x\n',
         )
-
         assert collect_images(tmp_path) == []
 
     def test_deduplicates_an_image_within_a_service(self, tmp_path: Path) -> None:
@@ -482,5 +462,4 @@ class TestCollectImages:
             tmp_path / 'pair' / 'compose.yml',
             'services:\n  a:\n    image: o/r:1\n  b:\n    image: o/r:1\n',
         )
-
         assert len(collect_images(tmp_path)) == 1
