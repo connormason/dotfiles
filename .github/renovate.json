@@ -79,6 +79,13 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
     },
     {
+      "description": "linuxserver/bazarr tags such as v1.6.3-ls377 (a v prefix and three version parts; dev builds are tagged development-...)",
+      "matchPackageNames": [
+        "linuxserver/bazarr"
+      ],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
       "description": "linuxserver tags such as 4.1.4-r0-ls367 and 2.9.0-r0-ls194 (the -rN is the Alpine package revision)",
       "matchPackageNames": [
         "linuxserver/transmission",

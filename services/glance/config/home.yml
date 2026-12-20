@@ -91,6 +91,7 @@
             - Sonarr/Sonarr
             - Radarr/Radarr
             - Prowlarr/Prowlarr
+            - morpheus65535/bazarr
             - jellyfin/jellyfin
             - transmission/transmission
             - FlareSolverr/FlareSolverr

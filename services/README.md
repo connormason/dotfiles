@@ -48,6 +48,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
   - [`plex`](#plex)
   - [`jellyfin`](#jellyfin)
   - [`prowlarr`, `radarr`, `sonarr`, `transmission`](#prowlarr-radarr-sonarr-transmission)
+  - [`bazarr`](#bazarr)
   - [`flaresolverr`](#flaresolverr)
   - [`medialink`](#medialink)
   - [`ntfy`](#ntfy)
@@ -87,6 +88,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `prowlarr`       | `linuxserver/prowlarr:2.7.0.5723-ls166`                          | `9696/tcp`                                      | Indexer aggregator for Sonarr/Radarr                            |
 | `radarr`         | `linuxserver/radarr:6.4.4.10685-ls324`                           | `7878/tcp`                                      | Movie library management                                        |
 | `sonarr`         | `linuxserver/sonarr:4.0.20.3014-ls2`                             | `8989/tcp`                                      | TV library management                                           |
+| `bazarr`         | `linuxserver/bazarr:v1.6.3-ls377`                                | `6767/tcp`                                      | Subtitle management for Sonarr/Radarr                           |
 | `transmission`   | `linuxserver/transmission:4.1.4-r0-ls367`                        | `9091/tcp`                                      | BitTorrent client (web UI)                                      |
 | `flaresolverr`   | `ghcr.io/flaresolverr/flaresolverr:v3.5.2`                       | internal only (`8191/tcp`, not declared here)   | Cloudflare challenge solver for Prowlarr                        |
 | `medialink`      | `nas-medialink:local` (built)                                    | none                                            | Hardlinks completed downloads into the media libraries          |
@@ -151,6 +153,7 @@ container, through an `http://` site that the `tailscale` role renders into the 
 | `http://sonarr.local`       | `sonarr:8989`       |
 | `http://radarr.local`       | `radarr:7878`       |
 | `http://prowlarr.local`     | `prowlarr:9696`     |
+| `http://bazarr.local`       | `bazarr:6767`       |
 | `http://transmission.local` | `transmission:9091` |
 | `http://filebrowser.local`  | `filebrowser:80`    |
 | `http://smokeping.local`    | `smokeping:80`      |
@@ -276,6 +279,32 @@ The apps' settings live in their databases, not in compose. After a first start 
 [`scripts/nas/arr_setup.py`](../scripts/nas/README.md#arr_setuppy) on the NAS: it reads each API key from `config.xml`
 and sets the root folders, the Transmission client and path mapping, Jellyfin-style naming, the FlareSolverr proxy,
 Sonarr and Radarr as Prowlarr applications, and the IPTorrents indexer. It is idempotent and has a `--dry-run`.
+
+### `bazarr`<a name="bazarr"></a>
+
+[Bazarr](https://www.bazarr.media) finds and downloads subtitles for the series and movies that Sonarr and Radarr
+manage, on `http://bazarr.local` (host port `6767`). It reads the libraries through their APIs and writes each subtitle
+file next to its video, where Plex and Jellyfin pick it up.
+
+- **Mounts.** `/storage/media/config/bazarr` as `/config`, and all of `/storage/media` as `/data`, the same layout as
+  `sonarr` and `radarr`. The paths those apps report (`/data/tv`, `/data/movies`) therefore resolve unchanged, and
+  Bazarr's path mappings stay empty. The image hands the config directory to `PUID`/`PGID` on first start, as the other
+  linuxserver apps do.
+
+- **No Tailscale route.** Bazarr's URL base lives in its `config.yaml`, with no environment variable to set it from
+  compose, so there is no `/bazarr` route. Reach it through the `.local` name or `http://<nas-host>:6767`.
+
+- **Settings live in the app.** After the first deploy, open `http://bazarr.local` and set, under Settings:
+
+  1. **Sonarr** and **Radarr**: enable each, with host `sonarr` / `radarr`, port `8989` / `7878`, base URL `/sonarr` /
+     `/radarr`, and the API key from that app's `Settings > General`.
+  2. **Languages**: add the wanted languages, then create a language profile and make it the default for series and
+     movies.
+  3. **Providers**: enable at least one (OpenSubtitles.com needs an account; Podnapisi needs none).
+
+  The config directory is under the restic backup; this repository stores none of these settings.
+
+The image tag is pinned; bump it in `compose.yml` to upgrade (Renovate does so; see `.github/renovate.json`).
 
 ### `flaresolverr`<a name="flaresolverr"></a>
 
@@ -669,6 +698,7 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 │   ├── sonarr/
 │   ├── radarr/
 │   ├── prowlarr/
+│   ├── bazarr/
 │   ├── ntfy/
 │   ├── smokeping/
 │   ├── copyparty/
@@ -685,14 +715,14 @@ Every media bind mount comes from `/storage/media`. Nothing in this repository c
 └── music/
 ```
 
-| Path (under `/storage/media`) | Mounted by                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `config/<name>`               | the app of the same name (`plex`, `jellyfin`, `transmission`, `sonarr`, `radarr`, `prowlarr`, `ntfy`, `smokeping`) |
-| `downloads`                   | `transmission`, `sonarr` (as `/data`), `radarr` (as `/data`), `medialink`                                          |
-| `watch`                       | `transmission`                                                                                                     |
-| `tv`                          | `plex`, `jellyfin`, `sonarr` (as `/data/tv`), `medialink`                                                          |
-| `movies`                      | `plex`, `jellyfin`, `radarr` (as `/data/movies`), `medialink`                                                      |
-| `music`                       | `plex`, `jellyfin`                                                                                                 |
+| Path (under `/storage/media`) | Mounted by                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `config/<name>`               | the app of the same name (`plex`, `jellyfin`, `transmission`, `sonarr`, `radarr`, `prowlarr`, `bazarr`, `ntfy`, `smokeping`) |
+| `downloads`                   | `transmission`, `sonarr` (as `/data`), `radarr` (as `/data`), `bazarr` (as `/data`), `medialink`                             |
+| `watch`                       | `transmission`                                                                                                               |
+| `tv`                          | `plex`, `jellyfin`, `sonarr` (as `/data/tv`), `bazarr` (as `/data/tv`), `medialink`                                          |
+| `movies`                      | `plex`, `jellyfin`, `radarr` (as `/data/movies`), `bazarr` (as `/data/movies`), `medialink`                                  |
+| `music`                       | `plex`, `jellyfin`                                                                                                           |
 
 All of these mounts are read-write (no compose file sets `:ro` on them), except `filebrowser`, which mounts the whole
 `/storage` pool read-only. `flaresolverr` mounts nothing. The mounts of the other services (Glance, Caddy, PiHole, Home

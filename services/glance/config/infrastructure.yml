@@ -48,6 +48,10 @@
               url: http://prowlarr.local
               check-url: http://prowlarr:9696
               icon: di:prowlarr
+            - title: Bazarr
+              url: http://bazarr.local
+              check-url: http://bazarr:6767
+              icon: di:bazarr
             - title: Transmission
               url: http://transmission.local
               check-url: http://transmission:9091/transmission/web/
