@@ -16,6 +16,9 @@ python3 run.py nas-provision
 python3 run.py nas-deploy glance --dry-run
 python3 run.py nas-deploy glance
 
+# Which pinned service images have a newer release or a rebuilt tag (reads services/, queries registries, no NAS access)
+python3 run.py nas-outdated [service]       # --exit-code exits 1 when any image has an update
+
 # Home Assistant YAML (the HAOS VM's /config <-> services/homeassistant/config/, over SSH); --dry-run previews both
 python3 run.py ha-pull
 python3 run.py ha-push --restart

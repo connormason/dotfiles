@@ -151,7 +151,7 @@ class TestCommandRegistration:
         """
         assert list(command_module.REGISTERED_COMMANDS) == [
             'install', 'dev', 'shell', 'status', 'doctor', 'clean',
-            'bootstrap', 'nas-provision', 'nas-deploy', 'ha-pull', 'ha-push',
+            'bootstrap', 'nas-provision', 'nas-deploy', 'nas-outdated', 'ha-pull', 'ha-push',
             'stow', 'render', 'markedit-push', 'markedit-pull', 'track-claude', 'snapshot', 'snapshot-diff',
             'inventory-hosts', 'inventory-status', 'update-inventory', 'vault-decrypt', 'vault-encrypt',
             'install-uv', 'install-hatch',

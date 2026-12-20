@@ -9,7 +9,7 @@ of targets in the generated `Makefile`.
 | Module                               | Group               | Commands                                                                                    |
 | ------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------- |
 | [`setup.py`](setup.py)               | Setup & Environment | `install`, `dev`, `shell`, `status`, `doctor`, `clean`                                      |
-| [`deploy.py`](deploy.py)             | Bootstrap & Deploy  | `bootstrap`, `nas-provision`, `nas-deploy`, `ha-pull`, `ha-push`                            |
+| [`deploy.py`](deploy.py)             | Bootstrap & Deploy  | `bootstrap`, `nas-provision`, `nas-deploy`, `nas-outdated`, `ha-pull`, `ha-push`            |
 | [`dotfiles.py`](dotfiles.py)         | Dotfiles            | `stow`, `render`, `track-claude`, `snapshot`, `snapshot-diff`                               |
 | [`inventory.py`](inventory.py)       | Inventory           | `inventory-hosts`, `inventory-status`, `update-inventory`, `vault-decrypt`, `vault-encrypt` |
 | [`tools.py`](tools.py)               | Tool Installation   | `install-uv`, `install-hatch`                                                               |

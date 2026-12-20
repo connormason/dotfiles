@@ -1,7 +1,7 @@
 ---
 services:
   smokeping:
-    image: lscr.io/linuxserver/smokeping
+    image: lscr.io/linuxserver/smokeping:2.9.0-r0-ls194@sha256:19f8588ebf5669c5b7487c16a8b2694a9c895a70e801709a9f3b8cacddcad9b8
     container_name: smokeping
     restart: unless-stopped
     environment:

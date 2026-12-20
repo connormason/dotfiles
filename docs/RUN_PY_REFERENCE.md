@@ -362,6 +362,7 @@ the home NAS over SSH (tailnet or LAN).
 | `bootstrap`     | `bootstrap/bootstrap.sh`         | `--dry-run`, `--list`, `--only STAGE`, `--from STAGE`, `--resume`, `--verify`, `--no-log` |
 | `nas-provision` | `playbooks/nas_bootstrap.yml`    | see below                                                                                 |
 | `nas-deploy`    | `scripts/nas/deploy-services.sh` | see below                                                                                 |
+| `nas-outdated`  | registry v2 API (no SSH)         | see below                                                                                 |
 | `ha-pull`       | tar over SSH from the HAOS VM    | see [Home Assistant commands](#home-assistant-commands)                                   |
 | `ha-push`       | tar over SSH to the HAOS VM      | see [Home Assistant commands](#home-assistant-commands)                                   |
 
@@ -423,6 +424,27 @@ and exits with the script's status. `all` syncs the whole `services/` tree to `~
 `<svc>` outside `^[a-z0-9][a-z0-9_-]*$`, or one without `services/<svc>/compose.yml`, is rejected by the script (exit 2)
 before it syncs anything. It is the same script CI uses (see [`scripts/nas/README.md`](../scripts/nas/README.md)).
 `make` cannot forward flags, so a dry run still goes through `python3 run.py nas-deploy --dry-run`.
+
+#### `nas-outdated`
+
+```bash
+python3 run.py nas-outdated                 # every pinned image
+python3 run.py nas-outdated immich          # one service
+python3 run.py nas-outdated --exit-code     # exit 1 when anything has an update (for scripts and cron)
+```
+
+Reads the images pinned in `services/*/compose.yml` (plus the `FROM` bases of the locally built `medialink` and
+`netwatch`; `compose.yml.disabled` files are skipped) and asks each image's registry, anonymously over HTTPS, two
+questions in parallel. First, is there a higher tag of the same shape (`v3.4.3` → `v4.0.0`, `4.0.20.3014-ls2` →
+`4.0.20.3014-ls329`; release candidates and other tag shapes never match; a first digit that changes is marked
+`(major)`)? Second, does a digest-pinned tag still serve the pinned digest, or was it rebuilt upstream? It needs no
+inventory, vault password or SSH access, because it reads the repository and the registries rather than the NAS.
+
+One line per image: ✅ current, 🟡 an update, a rebuilt tag or a floating tag, ❌ a failed lookup. A repository too big to
+list (Immich's per-commit tags on ghcr.io) is read from the pinned tag onward in the registry's own order instead. The
+exit status is 1 when any lookup fails, or, with `--exit-code`, when any image has an update or a rebuild; an unknown
+`service` exits 2. Renovate (see [`services/README.md`](../services/README.md#updating-images)) opens the pull requests;
+this command answers "what is stale right now" without waiting for it.
 
 #### Home Assistant commands<a name="home-assistant-commands"></a>
 

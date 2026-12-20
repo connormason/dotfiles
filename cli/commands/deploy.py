@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import ClassVar
 
 from cli.infra.command import Command
@@ -15,6 +17,7 @@ from cli.infra.config import BOOTSTRAP_SCRIPT
 from cli.infra.config import DOTFILES_DIR
 from cli.infra.config import HA_CONFIG_DIR
 from cli.infra.config import NAS_DEPLOY_SCRIPT
+from cli.infra.config import SERVICES_DIR
 from cli.infra.config import ExitCode
 from cli.utils.ansible import build_nas_provision_command
 from cli.utils.formatting import folduser
@@ -42,6 +45,9 @@ from cli.utils.nas import resolve_reachable_nas
 from cli.utils.nas import warn_on_dirty_services
 from cli.utils.prompts import confirm
 from cli.utils.prompts import select_option
+from cli.utils.registry import RegistryClient
+from cli.utils.registry import assess_image
+from cli.utils.registry import collect_images
 from cli.utils.shell import shell_command
 from cli.utils.styling import banner
 from cli.utils.styling import pathstyle
@@ -49,11 +55,16 @@ from cli.utils.styling import printf
 from cli.utils.styling import style
 from cli.utils.uv import uv_command
 
+if TYPE_CHECKING:
+    from cli.infra.types import StyleColor
+    from cli.utils.registry import ImageStatus
+
 __all__ = [
     'BootstrapCommand',
     'HaPullCommand',
     'HaPushCommand',
     'NasDeployCommand',
+    'NasOutdatedCommand',
     'NasProvisionCommand',
 ]
 
@@ -272,6 +283,68 @@ class NasDeployCommand(Command):
         sys.exit(result.returncode)
 
 
+class NasOutdatedCommand(Command):
+    """
+    Report which pinned service images have a newer release or a rebuilt tag (reads services/, needs no NAS access)
+    """
+    name:  ClassVar[str] = 'nas-outdated'
+    group: ClassVar[str] = 'Bootstrap & Deploy'
+
+    class Args(argparse.Namespace):
+        service:   str | None   # positional arg "SERVICE"
+        exit_code: bool         # --exit-code
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            'service',
+            nargs='?',
+            help='Only check this directory under services/ (default: every service)',
+        )
+        parser.add_argument(
+            '--exit-code',
+            action='store_true',
+            help='Exit 1 when any image has an update or a rebuilt tag, for scripts and cron',
+        )
+
+    def run(self, args: Args) -> None:
+        try:
+            uses = collect_images(SERVICES_DIR)
+        except ImportError:
+            hint = style('scripts/hooks/uv-public.sh run python run.py nas-outdated', fg='bright_magenta')
+            printf('❌ PyYAML is required to read the compose files', fg='red', bold=True)
+            printf(f'Run it through uv: {hint}', indent=3)
+            sys.exit(ExitCode.SETUP_ERROR)
+
+        if args.service:
+            if args.service not in list_services():
+                printf(f'❌ No services/{args.service}/compose.yml', fg='red', bold=True)
+                sys.exit(ExitCode.SETUP_ERROR)
+            uses = [use for use in uses if use.service == args.service]
+
+        banner(f'🔎 Checking {len(uses)} images against their registries...')
+        client = RegistryClient()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = list(pool.map(lambda use: assess_image(use, client), uses))
+
+        service_w = max((len(s.use.service) for s in statuses), default=0)
+        image_w   = max((len(_image_label(s)) for s in statuses), default=0)
+        for status in statuses:
+            emoji, detail, color = _image_verdict(status)
+            service = status.use.service.ljust(service_w)
+            printf(f'{emoji} {service}  {_image_label(status).ljust(image_w)}  {detail}', fg=color)
+
+        updates = sum(1 for s in statuses if s.newest or s.rebuilt)
+        errors  = sum(1 for s in statuses if s.error)
+        printf('')
+        printf(f'{len(statuses)} images: {updates} with updates or rebuilds, {errors} lookup failures', bold=True)
+        if updates:
+            printf('Renovate opens a PR per update; merging it to main deploys it (see services/README.md)', dim=True)
+        if errors:
+            sys.exit(ExitCode.COMMAND_FAILED)
+        if updates and args.exit_code:
+            sys.exit(ExitCode.COMMAND_FAILED)
+
+
 class HaPullCommand(Command):
     """
     Pull the tracked Home Assistant YAML from the HAOS VM into services/homeassistant/config/
@@ -467,3 +540,44 @@ class HaPushCommand(Command):
                     write_ha_secrets(old_secrets)
         except HASyncError as e:
             raise HASyncError(f'Rollback failed, so the VM may hold a partial push: {e}') from e
+
+
+# ==================================================================================================
+# Helpers
+# ==================================================================================================
+
+
+def _image_label(status: ImageStatus) -> str:
+    """
+    Name an image for the report: its reference without the digest
+
+    :param status: the image's findings
+    :return: ``repo:tag`` as written in the compose file
+    """
+    return status.use.ref.raw.partition('@')[0]
+
+
+def _image_verdict(status: ImageStatus) -> tuple[str, str, StyleColor | None]:
+    """
+    Turn an image's findings into a status line
+
+    :param status: the image's findings
+    :return: emoji, detail text, and the text color
+    """
+    ref = status.use.ref
+    if status.error:
+        return '❌', status.error, 'bright_red'
+
+    notes: list[str] = []
+    if status.newest:
+        notes.append(f'newer release {status.newest}' + (' (major)' if status.major_jump else ''))
+    if status.rebuilt:
+        notes.append('tag was rebuilt since it was pinned (digest differs)')
+    if notes:
+        return '🟡', '; '.join(notes), 'bright_yellow'
+
+    if ref.floating:
+        return '🟡', 'floating tag: pin a version', 'bright_yellow'
+    if not ref.pinned:
+        return '✅', 'latest in its release line (no digest pin yet)', None
+    return '✅', 'current', 'bright_green'

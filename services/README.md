@@ -65,6 +65,7 @@ it. Remove the NAS copy by hand; for `homeassistant`, the steps are in the
 - [Deploying](#deploying)
   - [CI deploys](#ci-deploys)
 - [Operations](#operations)
+  - [Updating images](#updating-images)
   - [Refreshing images](#refreshing-images)
   - [Backups](#backups)
 
@@ -77,22 +78,22 @@ All host ports below are bound on the NAS itself. Services without a host port a
 
 | Container        | Image                                                            | Host Port(s)                                    | Purpose                                                         |
 | ---------------- | ---------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
-| `caddy`          | `caddy:2-alpine`                                                 | `80`, `443`, `32443`, `8920`, `8443` (all tcp)  | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
-| `glance`         | `glanceapp/glance`                                               | `8080/tcp`                                      | Dashboard / homepage                                            |
+| `caddy`          | `caddy:2.11.7-alpine`                                            | `80`, `443`, `32443`, `8920`, `8443` (all tcp)  | Reverse proxy: Tailscale HTTPS and .local hostnames (see below) |
+| `glance`         | `glanceapp/glance:v0.8.7`                                        | `8080/tcp`                                      | Dashboard / homepage                                            |
 | `home-assistant` | `homeassistant/home-assistant`                                   | host networking (`8123/tcp`, not declared here) | Home automation hub (**disabled**)                              |
 | `pihole`         | `pihole/pihole:latest`                                           | `53/tcp`, `53/udp`, `67/udp`, `8053/tcp` → 80   | DNS, ad-blocking, DHCP (**disabled**)                           |
-| `plex`           | `linuxserver/plex`                                               | `32400/tcp`                                     | Media streaming server                                          |
-| `jellyfin`       | `linuxserver/jellyfin`                                           | `8096/tcp`, `7359/udp`                          | Media streaming server (Plex alternative)                       |
-| `prowlarr`       | `linuxserver/prowlarr`                                           | `9696/tcp`                                      | Indexer aggregator for Sonarr/Radarr                            |
-| `radarr`         | `linuxserver/radarr`                                             | `7878/tcp`                                      | Movie library management                                        |
-| `sonarr`         | `linuxserver/sonarr`                                             | `8989/tcp`                                      | TV library management                                           |
-| `transmission`   | `linuxserver/transmission`                                       | `9091/tcp`                                      | BitTorrent client (web UI)                                      |
-| `flaresolverr`   | `ghcr.io/flaresolverr/flaresolverr`                              | internal only (`8191/tcp`, not declared here)   | Cloudflare challenge solver for Prowlarr                        |
+| `plex`           | `linuxserver/plex:1.43.5.11079-b3b13e506-ls330`                  | `32400/tcp`                                     | Media streaming server                                          |
+| `jellyfin`       | `linuxserver/jellyfin:12.4ubu2604-ls57`                          | `8096/tcp`, `7359/udp`                          | Media streaming server (Plex alternative)                       |
+| `prowlarr`       | `linuxserver/prowlarr:2.7.0.5723-ls166`                          | `9696/tcp`                                      | Indexer aggregator for Sonarr/Radarr                            |
+| `radarr`         | `linuxserver/radarr:6.4.4.10685-ls324`                           | `7878/tcp`                                      | Movie library management                                        |
+| `sonarr`         | `linuxserver/sonarr:4.0.20.3014-ls2`                             | `8989/tcp`                                      | TV library management                                           |
+| `transmission`   | `linuxserver/transmission:4.1.4-r0-ls367`                        | `9091/tcp`                                      | BitTorrent client (web UI)                                      |
+| `flaresolverr`   | `ghcr.io/flaresolverr/flaresolverr:v3.5.2`                       | internal only (`8191/tcp`, not declared here)   | Cloudflare challenge solver for Prowlarr                        |
 | `medialink`      | `nas-medialink:local` (built)                                    | none                                            | Hardlinks completed downloads into the media libraries          |
 | `ntfy`           | `binwiederhier/ntfy:v2.11.0`                                     | `127.0.0.1:2586` → 80 (loopback only)           | Push-notification channel for host alerts                       |
 | `docker-proxy`   | `tecnativa/docker-socket-proxy:0.3.0`                            | `2375/tcp`                                      | Read-only Docker API for Home Assistant's Monitor Docker        |
 | `dozzle`         | `amir20/dozzle:v11.6.3`                                          | `8088/tcp` → 8080                               | Live container log viewer, read through `docker-proxy`          |
-| `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser`                               | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
+| `filebrowser`    | `ghcr.io/gtsteffaniak/filebrowser:2.0.2-stable`                  | `8085/tcp` → 80                                 | Read-only web file browser for `/storage`                       |
 | `copyparty`      | `copyparty/ac:1.20.29`                                           | `3923/tcp`                                      | File server with uploads (resumable, deduplicating) and browse  |
 | `immich`         | `ghcr.io/immich-app/immich-server:v3.4.3`                        | `2283/tcp`                                      | Photo and video library: web UI, mobile backup, API             |
 | `immich-ml`      | `ghcr.io/immich-app/immich-machine-learning:v3.4.3`              | none                                            | Immich's face, object and search-embedding inference            |
@@ -100,7 +101,7 @@ All host ports below are bound on the NAS itself. Services without a host port a
 | `immich-db`      | `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` | none                                            | Immich's Postgres with the vector-search extensions             |
 | `homarr`         | `ghcr.io/homarr-labs/homarr:v2.16.0`                             | `7575/tcp`                                      | Launchboard: tiles linking to every service, with live status   |
 | `netwatch`       | `nas-netwatch:local` (built)                                     | none (host networking)                          | Logs internet outages and attributes them to a network segment  |
-| `smokeping`      | `lscr.io/linuxserver/smokeping`                                  | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
+| `smokeping`      | `lscr.io/linuxserver/smokeping:2.9.0-r0-ls194`                   | `8087/tcp` → 80                                 | Latency and packet-loss graphs per network hop                  |
 
 The compose files declare neither the Home Assistant port `8123` nor the Flaresolverr port `8191`; both are upstream
 defaults that nothing in this repository verifies.
@@ -521,7 +522,8 @@ docker logs filebrowser 2>&1 | grep -i password
 ```
 
 Like the Caddyfile, `config.yaml` is a single-file bind mount: after editing it, run `docker restart filebrowser`. The
-`stable` tag floats, so the image only updates through the manual pull in [Refreshing images](#refreshing-images).
+image is pinned to a release tag (`2.0.2-stable`, the `-stable` channel's build of 2.0.2); see
+[Updating images](#updating-images) for how it moves.
 
 ### `copyparty`<a name="copyparty"></a>
 
@@ -818,11 +820,44 @@ and both compose files:
 docker compose --project-directory ~/docker -f ~/docker/compose.base.yml -f ~/docker/<svc>/compose.yml <command> <svc>
 ```
 
+### Updating images<a name="updating-images"></a>
+
+Every registry image is pinned to a release tag, and (where it has been resolved) to the digest of that tag:
+`linuxserver/sonarr:4.0.20.3014-ls2@sha256:…`. A deploy therefore only changes what runs when a compose file changes, so
+a new release is a reviewed diff. A guard test (`tests/unit/services/test_image_pins.py`) fails on any `image:` that
+floats (no tag, `latest`, `stable`).
+
+**Finding updates.** [Renovate](https://docs.renovatebot.com/) (configured in
+[`.github/renovate.json`](../.github/renovate.json)) opens a pull request when a pinned image has a newer release,
+checking weekly (Mondays before 09:00) and ignoring releases younger than three days. Merging the PR to `main` deploys
+it: CI runs `deploy.sh`, whose `up -d` pulls the new tag because it is not yet present on the NAS. Revert the PR to roll
+back. The rules worth knowing:
+
+- Immich's server and machine-learning images move together in one PR; its Postgres image (and a Valkey major) opens a
+  PR only when ticked on the Renovate dependency dashboard, since their tags encode extension versions and on-disk
+  formats.
+- `dozzle`, `glance` and `flaresolverr` automerge minor and patch bumps once checks pass, so those deploy unattended.
+  `docker-proxy` fronts the Docker socket and is never automerged.
+- linuxserver tags (`4.0.20.3014-ls2`) carry a rebuild counter that Renovate's default versioning ignores, so each image
+  has a regex rule in the config; a new linuxserver service needs one too (the guard test fails until it has one).
+- The Python base image of `medialink` and `netwatch` follows its `3.12-slim` line only; Renovate refreshes its digest
+  and never jumps to another Python minor.
+
+**Checking by hand.** `python3 run.py nas-outdated [service]` compares every pinned image (and the base images of the
+two locally built services) with its registry without touching the NAS: a newer release of the same tag shape, or a tag
+whose digest no longer matches the pin (an upstream rebuild; Valkey's `9` does this). It marks major jumps and exits 1
+on a registry failure, or on any update with `--exit-code`. It sees what Renovate sees, but immediately and without
+waiting for the schedule or the release-age delay.
+
+**Adding the Renovate app** is a one-time step on GitHub (install the Renovate GitHub App on this repository); the
+config is already committed, and the first run opens a "Configure Renovate" or dependency-dashboard issue.
+
 ### Refreshing images<a name="refreshing-images"></a>
 
-`deploy.sh` runs `up -d`, which pulls an image only when it is missing locally (only `medialink` sets `pull_policy`), so
-a deploy never refreshes a registry image that is already present. To update a registry image, pull it, then redeploy so
-`up -d` recreates the container from the new image:
+Pinned tags make a refresh a compose change (above). What remains here is for an image whose tag is mutable, or for a
+forced re-pull. `deploy.sh` runs `up -d`, which pulls an image only when it is missing locally (only `medialink` sets
+`pull_policy`), so a deploy never refreshes a registry image that is already present. To refresh one, pull it, then
+redeploy so `up -d` recreates the container from the new image:
 
 ```bash
 docker compose --project-directory ~/docker -f ~/docker/compose.base.yml -f ~/docker/plex/compose.yml pull plex

@@ -1,7 +1,7 @@
 ---
 services:
   sonarr:
-    image: linuxserver/sonarr
+    image: linuxserver/sonarr:4.0.20.3014-ls2@sha256:386c962ee6e260e3a5656b25df2ed056bcc9b6410e197d075f9547fd14c23bca
     container_name: sonarr
     restart: unless-stopped
     environment:
