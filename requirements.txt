@@ -48,7 +48,7 @@ jinja2==3.1.6
     #   pytest-html
 librt==0.17.0 ; platform_python_implementation != 'PyPy'
     # via mypy
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
     # via
     #   mdformat
     #   mdformat-gfm
@@ -76,7 +76,7 @@ mdformat-gfm-alerts==2.1.0
 mdformat-pyproject==0.1.1
 mdformat-simple-breaks==0.1.0
 mdformat-toc==0.5.0
-mdit-py-plugins==0.7.0
+mdit-py-plugins==0.8.0
     # via
     #   mdformat-footnote
     #   mdformat-front-matters
@@ -86,7 +86,7 @@ mdurl==0.1.2
     # via markdown-it-py
 mistletoe==1.6.0
     # via consolekit
-mypy==2.4.1
+mypy==2.5.0
 mypy-extensions==1.2.0
     # via
     #   librt
@@ -110,7 +110,7 @@ pluggy==1.7.0
     #   pytest-xdist
 pprintpp==0.4.0
     # via pytest-clarity
-prek==0.6.1
+prek==0.6.2
 py==1.11.0
     # via interrogate
 pycodestyle==2.15.0
@@ -123,7 +123,7 @@ pygments==2.21.0
     # via
     #   pytest
     #   rich
-pyjson5==2.0.1
+pyjson5==2.1.0
 pytest==9.2.0
     # via
     #   pytest-clarity
@@ -154,8 +154,8 @@ ruamel-yaml==0.19.1
     # via
     #   mdformat-config
     #   mdformat-front-matters
-ruff==0.17.7
-shellcheck-py==0.11.0.1
+ruff==0.17.8
+shellcheck-py==0.12.0.1
 shfmt-py==4.3.0
 tabulate==0.10.0
     # via interrogate
@@ -167,7 +167,7 @@ toml==0.10.2
     # via mdformat-front-matters
 trove-classifiers==2026.9.21.13
     # via validate-pyproject
-types-pyyaml==6.0.12.20261206
+types-pyyaml==6.0.12.20261220
 types-requests==2.33.0.20261030
 types-toml==0.10.8.20260518
 typing-extensions==4.16.0
@@ -179,7 +179,7 @@ typing-extensions==4.16.0
 urllib3==2.8.1
     # via types-requests
 validate-pyproject==0.27
-validate-pyproject-schema-store==2026.12.15
+validate-pyproject-schema-store==2026.12.19
 wcwidth==0.9.6
     # via mdformat-gfm
 yamllint==1.38.0
